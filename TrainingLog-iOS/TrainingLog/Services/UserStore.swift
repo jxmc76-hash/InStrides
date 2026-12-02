@@ -4,6 +4,8 @@ import Foundation
 final class UserStore: ObservableObject {
     @Published var selectedColumns: [WorkoutType] = WorkoutType.allCases
     @Published var energyByDate: [String: Int] = [:]
+    /// Whether you ate healthily, by the day the eating happened (true = yes).
+    @Published var healthyEatingByDate: [String: Bool] = [:]
     @Published var notesByDate: [String: String] = [:]
     /// Top weight per gym session. Kept alongside the per-exercise sets below, so the
     /// heaviest-weight chart and older app versions keep working.
@@ -41,6 +43,7 @@ final class UserStore: ObservableObject {
     private let columnsKey      = "selectedColumns"
     /// Energy scores out of 10.
     private let energyKey       = "energyByDate10"
+    private let eatingKey       = "healthyEatingByDate"
     /// Old scores out of 5. Read only, to convert them; never written again.
     private let legacyEnergyKey = "energyByDate"
     private let notesKey        = "notesByDate"
@@ -80,6 +83,12 @@ final class UserStore: ObservableObject {
         if energy != energyByDate {
             energyByDate = energy
             defaults.set(energy, forKey: energyKey)
+        }
+
+        let eating = merged(eatingKey, local: healthyEatingByDate)
+        if eating != healthyEatingByDate {
+            healthyEatingByDate = eating
+            defaults.set(eating, forKey: eatingKey)
         }
 
         let notes = merged(notesKey, local: notesByDate)
@@ -191,6 +200,49 @@ final class UserStore: ObservableObject {
     }
 
     func energy(for date: Date) -> Int? { energyByDate[key(date)] }
+    func ateHealthily(on date: Date) -> Bool? { healthyEatingByDate[key(date)] }
+
+    func setAteHealthily(_ value: Bool?, on date: Date) {
+        healthyEatingByDate[key(date)] = value
+        save()
+    }
+
+    /// Healthy days in a row, counting back from yesterday (or today, once today is
+    /// answered). Yesterday not answered yet doesn't break the streak.
+    var healthyEatingStreak: Int {
+        let cal = Calendar.current
+        var day = cal.startOfDay(for: .now)
+        if ateHealthily(on: day) == nil { day = cal.date(byAdding: .day, value: -1, to: day) ?? day }
+        if ateHealthily(on: day) == nil { day = cal.date(byAdding: .day, value: -1, to: day) ?? day }
+        var count = 0
+        while ateHealthily(on: day) == true {
+            count += 1
+            day = cal.date(byAdding: .day, value: -1, to: day) ?? day
+        }
+        return count
+    }
+
+    /// Longest run of healthy days ever logged.
+    var bestHealthyEatingStreak: Int {
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
+        let days = healthyEatingByDate.filter(\.value).keys.compactMap(f.date(from:)).sorted()
+        var best = 0, run = 0
+        var previous: Date? = nil
+        for d in days {
+            if let p = previous, Calendar.current.dateComponents([.day], from: p, to: d).day == 1 { run += 1 } else { run = 1 }
+            best = max(best, run)
+            previous = d
+        }
+        return best
+    }
+
+    /// Healthy days out of the last 30 answered.
+    var healthyDaysLast30: (healthy: Int, answered: Int) {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: .now)
+        let answers = (1...30).compactMap { cal.date(byAdding: .day, value: -$0, to: today) }.compactMap(ateHealthily(on:))
+        return (answers.filter { $0 }.count, answers.count)
+    }
     func note(for date: Date) -> String? { notesByDate[key(date)] }
     func gymWeight(for workoutID: UUID) -> Double? { gymWeightByWorkoutID[workoutID] }
     func effort(for workoutID: UUID) -> Int? { effortByWorkoutID[workoutID] }
@@ -217,6 +269,8 @@ final class UserStore: ObservableObject {
         UserDefaults.standard.set(selectedColumns.map(\.rawValue), forKey: columnsKey)
         UserDefaults.standard.set(energyByDate, forKey: energyKey)
         cloud.set(energyByDate, forKey: energyKey)
+        UserDefaults.standard.set(healthyEatingByDate, forKey: eatingKey)
+        cloud.set(healthyEatingByDate, forKey: eatingKey)
         UserDefaults.standard.set(notesByDate, forKey: notesKey)
         cloud.set(notesByDate, forKey: notesKey)
         let gymEncoded = Dictionary(uniqueKeysWithValues:
@@ -249,6 +303,7 @@ final class UserStore: ObservableObject {
             selectedColumns = raw.compactMap(WorkoutType.init(rawValue:))
         }
         energyByDate = UserDefaults.standard.dictionary(forKey: energyKey) as? [String: Int] ?? [:]
+        healthyEatingByDate = UserDefaults.standard.dictionary(forKey: eatingKey) as? [String: Bool] ?? [:]
         notesByDate = UserDefaults.standard.dictionary(forKey: notesKey) as? [String: String] ?? [:]
         if let raw = UserDefaults.standard.dictionary(forKey: gymKey) as? [String: Double] {
             gymWeightByWorkoutID = Dictionary(uniqueKeysWithValues:

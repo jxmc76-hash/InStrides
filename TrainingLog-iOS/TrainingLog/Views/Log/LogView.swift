@@ -54,6 +54,9 @@ struct LogView: View {
     private var sessionsList: some View {
             ScrollView {
                 VStack(spacing: 0) {
+                EatingStreakBanner()
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
                 LazyVStack(spacing: 0, pinnedViews: .sectionHeaders) {
                     let grouped = groupByWeek(hk.dailyData)
                     ForEach(grouped, id: \.week) { group in
@@ -227,6 +230,35 @@ struct DayLogCard: View {
             .buttonStyle(.plain)
             .padding(.horizontal, 14)
             .padding(.top, 10)
+
+            // Healthy eating row: tap to cycle yes → no → not answered
+            Button {
+                let next: Bool? = switch userStore.ateHealthily(on: day.date) {
+                case nil: true
+                case true?: false
+                case false?: nil
+                }
+                userStore.setAteHealthily(next, on: day.date)
+            } label: {
+                HStack(spacing: 10) {
+                    Text("Eating")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    switch userStore.ateHealthily(on: day.date) {
+                    case true?:
+                        Text("🥗 Healthy").font(.caption.bold()).foregroundStyle(.green)
+                    case false?:
+                        Text("🍔 Not great").font(.caption.bold()).foregroundStyle(.orange)
+                    case nil:
+                        Text("Tap to log").font(.caption).foregroundStyle(.tertiary)
+                    }
+                    Spacer()
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 14)
+            .padding(.top, 6)
             .padding(.bottom, vo2 != nil ? 4 : 0)
 
             // VO2 row
@@ -499,5 +531,33 @@ struct TodoEditSheet: View {
             todoStore.add(text, from: workout)
         }
         dismiss()
+    }
+}
+
+// MARK: - Healthy eating streak
+
+/// Top of the diary: current healthy-eating streak, best streak and the last 30 days.
+struct EatingStreakBanner: View {
+    @EnvironmentObject var userStore: UserStore
+
+    var body: some View {
+        let streak = userStore.healthyEatingStreak
+        let best = userStore.bestHealthyEatingStreak
+        let month = userStore.healthyDaysLast30
+        HStack(spacing: 14) {
+            Text("🥗").font(.largeTitle)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(streak == 0 ? "No healthy-eating streak yet" : "\(streak)-day healthy-eating streak")
+                    .font(.headline)
+                Text(month.answered == 0
+                     ? "Answer each morning on Overview, or tap Eating on any day below."
+                     : "Best: \(best) \(best == 1 ? "day" : "days") · healthy on \(month.healthy) of \(month.answered) logged \(month.answered == 1 ? "day" : "days") this month")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .background(Color.green.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
     }
 }

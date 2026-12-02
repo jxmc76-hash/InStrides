@@ -747,6 +747,8 @@ struct TodayCard: View {
                 }
             }
 
+            eatingRow
+
             VStack(alignment: .leading, spacing: 6) {
                 Text(energy == nil ? "How's your energy?" : "Energy")
                     .font(.caption)
@@ -784,6 +786,55 @@ struct TodayCard: View {
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
         .padding(.horizontal, 16)
         .padding(.top, 12)
+    }
+
+    private var yesterday: Date { Calendar.current.date(byAdding: .day, value: -1, to: today) ?? today }
+
+    /// "Did you eat healthily yesterday?" until answered, then the answer and the streak.
+    @ViewBuilder
+    private var eatingRow: some View {
+        if let ate = userStore.ateHealthily(on: yesterday) {
+            HStack(spacing: 8) {
+                Text(ate ? "🥗" : "🍔")
+                Text(ate ? "Ate well yesterday" : "Not the healthiest yesterday")
+                    .font(.subheadline)
+                if userStore.healthyEatingStreak > 1 {
+                    Text("· \(userStore.healthyEatingStreak)-day streak")
+                        .font(.subheadline.bold())
+                        .foregroundStyle(.green)
+                }
+                Spacer()
+                Button("Change") {
+                    withAnimation { userStore.setAteHealthily(nil, on: yesterday) }
+                }
+                .font(.caption)
+                .buttonStyle(.borderless)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Did you eat healthily yesterday?")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                HStack(spacing: 10) {
+                    eatingButton("🥗 Yes", value: true, tint: .green)
+                    eatingButton("🍔 No", value: false, tint: .orange)
+                }
+            }
+        }
+    }
+
+    private func eatingButton(_ title: String, value: Bool, tint: Color) -> some View {
+        Button {
+            withAnimation { userStore.setAteHealthily(value, on: yesterday) }
+        } label: {
+            Text(title)
+                .font(.subheadline.bold())
+                .frame(maxWidth: .infinity, minHeight: 36)
+                .background(tint.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
+                .foregroundStyle(tint)
+        }
+        .buttonStyle(.plain)
+        .sensoryFeedback(value ? .success : .selection, trigger: userStore.ateHealthily(on: yesterday))
     }
 
     private func sessionRow(_ session: PlanSession) -> some View {
