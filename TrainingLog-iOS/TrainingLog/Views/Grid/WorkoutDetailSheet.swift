@@ -82,10 +82,15 @@ struct WorkoutDetailSheet: View {
 
         case .gym:
             row("Duration", value: "\(workout.durationMinutes) min")
-            if let w = userStore.gymWeight(for: workout.id) {
-                row("Weight Used", value: "\(Int(w)) kg")
+            let sets = userStore.gymSets(for: workout.id)
+            if sets.isEmpty, let w = userStore.gymWeight(for: workout.id) {
+                row("Weight Used", value: Self.kg(w))
             }
-            Button("Log weight used") {
+            ForEach(sets) { set in
+                row(set.exercise.isEmpty ? "Exercise" : set.exercise,
+                    value: Self.kg(set.weight) + (set.reps.map { " × \($0)" } ?? ""))
+            }
+            Button(sets.isEmpty ? "Log exercises" : "Edit exercises") {
                 editingWorkout = workout
             }
             .font(.subheadline)
@@ -139,6 +144,10 @@ struct WorkoutDetailSheet: View {
         .padding(.vertical, 4)
     }
 
+    static func kg(_ w: Double) -> String {
+        w.rounded() == w ? "\(Int(w)) kg" : String(format: "%.1f kg", w)
+    }
+
     private func row(_ label: String, value: String) -> some View {
         HStack {
             Text(label).foregroundStyle(.secondary)
@@ -148,21 +157,66 @@ struct WorkoutDetailSheet: View {
     }
 }
 
+/// Log the exercises from a gym session: name, weight and (optionally) reps for each.
 struct GymWeightEntrySheet: View {
     let workout: HealthWorkout
     @EnvironmentObject var userStore: UserStore
     @Environment(\.dismiss) private var dismiss
-    @State private var input = ""
+    @State private var sets: [GymSet] = []
+
+    private var canSave: Bool { sets.contains { $0.weight > 0 } }
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Weight used (kg)") {
-                    TextField("e.g. 80", text: $input)
-                        .keyboardType(.decimalPad)
+                ForEach($sets) { $set in
+                    Section {
+                        TextField("Exercise, e.g. Squat", text: $set.exercise)
+                        HStack {
+                            Text("Weight (kg)")
+                            Spacer()
+                            TextField("0", value: $set.weight, format: .number)
+                                .keyboardType(.decimalPad)
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 90)
+                        }
+                        HStack {
+                            Text("Reps")
+                            Spacer()
+                            TextField("optional", value: $set.reps, format: .number)
+                                .keyboardType(.numberPad)
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 90)
+                        }
+                        if !userStore.knownExercises.isEmpty && set.exercise.isEmpty {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(userStore.knownExercises.prefix(8), id: \.self) { name in
+                                        Button(name) { set.exercise = name }
+                                            .font(.caption)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 5)
+                                            .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                                            .buttonStyle(.borderless)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                .onDelete { sets.remove(atOffsets: $0) }
+
+                Section {
+                    Button {
+                        sets.append(GymSet())
+                    } label: {
+                        Label("Add exercise", systemImage: "plus.circle")
+                    }
+                } footer: {
+                    Text("Your heaviest weight here feeds the gym chart on Trends, where you can also follow each exercise.")
                 }
             }
-            .navigationTitle("Log Weight")
+            .navigationTitle("Log Exercises")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -170,17 +224,17 @@ struct GymWeightEntrySheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        if let v = Double(input) {
-                            userStore.setGymWeight(v, for: workout.id)
-                        }
+                        userStore.setGymSets(sets, for: workout.id)
                         dismiss()
                     }
-                    .disabled(Double(input) == nil)
+                    .disabled(!canSave)
                 }
             }
             .onAppear {
-                if let w = userStore.gymWeight(for: workout.id) {
-                    input = String(Int(w))
+                sets = userStore.gymSets(for: workout.id)
+                if sets.isEmpty {
+                    // An older single top weight becomes the first row.
+                    sets = [GymSet(weight: userStore.gymWeight(for: workout.id) ?? 0)]
                 }
             }
         }

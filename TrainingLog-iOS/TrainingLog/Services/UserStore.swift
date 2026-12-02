@@ -5,7 +5,11 @@ final class UserStore: ObservableObject {
     @Published var selectedColumns: [WorkoutType] = WorkoutType.allCases
     @Published var energyByDate: [String: Int] = [:]
     @Published var notesByDate: [String: String] = [:]
+    /// Top weight per gym session. Kept alongside the per-exercise sets below, so the
+    /// heaviest-weight chart and older app versions keep working.
     @Published var gymWeightByWorkoutID: [UUID: Double] = [:]
+    /// Exercises logged per gym session.
+    @Published var gymSetsByWorkoutID: [UUID: [GymSet]] = [:]
     @Published var effortByWorkoutID: [UUID: Int] = [:]
     @Published var reminderTime: Date = {
         var c = DateComponents(); c.hour = 7; c.minute = 0
@@ -41,6 +45,7 @@ final class UserStore: ObservableObject {
     private let legacyEnergyKey = "energyByDate"
     private let notesKey        = "notesByDate"
     private let gymKey          = "gymWeights"
+    private let gymSetsKey      = "gymSets"
     private let effortKey       = "effortByWorkout"
     private let reminderTimeKey = "reminderTime"
     private let calendarKey     = "calendarEventIDs"
@@ -90,6 +95,13 @@ final class UserStore: ObservableObject {
             gymWeightByWorkoutID = Dictionary(uniqueKeysWithValues:
                 gym.compactMap { (k, v) in UUID(uuidString: k).map { ($0, v) } })
             defaults.set(gym, forKey: gymKey)
+        }
+
+        let setsLocal = Self.encodeSets(gymSetsByWorkoutID)
+        let sets = merged(gymSetsKey, local: setsLocal)
+        if sets != setsLocal {
+            gymSetsByWorkoutID = Self.decodeSets(sets)
+            defaults.set(sets, forKey: gymSetsKey)
         }
 
         let effortLocal = Dictionary(uniqueKeysWithValues:
@@ -142,6 +154,42 @@ final class UserStore: ObservableObject {
         save()
     }
 
+    /// Saves a session's exercises; its top weight becomes the heaviest of them.
+    func setGymSets(_ sets: [GymSet], for workoutID: UUID) {
+        let kept = sets.filter { !$0.exercise.trimmingCharacters(in: .whitespaces).isEmpty || $0.weight > 0 }
+        gymSetsByWorkoutID[workoutID] = kept.isEmpty ? nil : kept
+        if let top = kept.map(\.weight).max(), top > 0 {
+            gymWeightByWorkoutID[workoutID] = top
+        }
+        save()
+    }
+
+    func gymSets(for workoutID: UUID) -> [GymSet] { gymSetsByWorkoutID[workoutID] ?? [] }
+
+    /// Exercise names used before, most used first, for quick picking.
+    var knownExercises: [String] {
+        var counts: [String: (name: String, count: Int)] = [:]
+        for set in gymSetsByWorkoutID.values.joined() {
+            let name = set.exercise.trimmingCharacters(in: .whitespaces)
+            guard !name.isEmpty else { continue }
+            counts[name.lowercased(), default: (name, 0)].count += 1
+        }
+        return counts.values.sorted { $0.count > $1.count }.map(\.name)
+    }
+
+    private static func encodeSets(_ sets: [UUID: [GymSet]]) -> [String: Data] {
+        Dictionary(uniqueKeysWithValues: sets.compactMap { (k, v) in
+            (try? JSONEncoder().encode(v)).map { (k.uuidString, $0) }
+        })
+    }
+
+    private static func decodeSets(_ raw: [String: Data]) -> [UUID: [GymSet]] {
+        Dictionary(uniqueKeysWithValues: raw.compactMap { (k, v) in
+            guard let id = UUID(uuidString: k), let sets = try? JSONDecoder().decode([GymSet].self, from: v) else { return nil }
+            return (id, sets)
+        })
+    }
+
     func energy(for date: Date) -> Int? { energyByDate[key(date)] }
     func note(for date: Date) -> String? { notesByDate[key(date)] }
     func gymWeight(for workoutID: UUID) -> Double? { gymWeightByWorkoutID[workoutID] }
@@ -175,6 +223,9 @@ final class UserStore: ObservableObject {
             gymWeightByWorkoutID.map { (k, v) in (k.uuidString, v) })
         UserDefaults.standard.set(gymEncoded, forKey: gymKey)
         cloud.set(gymEncoded, forKey: gymKey)
+        let setsEncoded = Self.encodeSets(gymSetsByWorkoutID)
+        UserDefaults.standard.set(setsEncoded, forKey: gymSetsKey)
+        cloud.set(setsEncoded, forKey: gymSetsKey)
         let effortEncoded = Dictionary(uniqueKeysWithValues:
             effortByWorkoutID.map { (k, v) in (k.uuidString, v) })
         UserDefaults.standard.set(effortEncoded, forKey: effortKey)
@@ -199,6 +250,9 @@ final class UserStore: ObservableObject {
         if let raw = UserDefaults.standard.dictionary(forKey: gymKey) as? [String: Double] {
             gymWeightByWorkoutID = Dictionary(uniqueKeysWithValues:
                 raw.compactMap { (k, v) in UUID(uuidString: k).map { ($0, v) } })
+        }
+        if let raw = UserDefaults.standard.dictionary(forKey: gymSetsKey) as? [String: Data] {
+            gymSetsByWorkoutID = Self.decodeSets(raw)
         }
         if let raw = UserDefaults.standard.dictionary(forKey: effortKey) as? [String: Int] {
             effortByWorkoutID = Dictionary(uniqueKeysWithValues:
@@ -226,6 +280,16 @@ final class UserStore: ObservableObject {
             improvementPromptTypes = Set(raw.compactMap(WorkoutType.init(rawValue:)))
         }
     }
+}
+
+// MARK: - Gym exercises
+
+/// One exercise in a gym session, e.g. squat 80 kg × 5.
+struct GymSet: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var exercise: String = ""
+    var weight: Double = 0
+    var reps: Int? = nil
 }
 
 // MARK: - Improvement to-dos

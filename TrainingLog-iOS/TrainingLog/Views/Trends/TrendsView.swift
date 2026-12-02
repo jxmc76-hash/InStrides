@@ -6,6 +6,8 @@ struct TrendsView: View {
     @Environment(HealthKitManager.self) private var hk
     @EnvironmentObject var userStore: UserStore
     @Query private var injuries: [Injury]
+    /// Exercise followed in the gym chart; nil = heaviest of any exercise.
+    @State private var gymExercise: String? = nil
 
     var body: some View {
         NavigationStack {
@@ -94,13 +96,27 @@ struct TrendsView: View {
                       period: .weekOfYear)
         .padding(.horizontal, 16)
 
-        AreaChartView(title: "Heaviest Gym Weight per Week (kg)",
-                      unit: "kg",
-                      data: weeklyGymMax(weeks: weeks),
-                      color: WorkoutType.gym.color,
-                      insight: gymHeadline(recent: recent, previous: previous),
-                      emptyMessage: "No data yet. This fills in as you log the weight used after gym sessions.",
-                      period: .weekOfYear)
+        VStack(alignment: .trailing, spacing: 4) {
+            if !userStore.knownExercises.isEmpty {
+                Menu {
+                    Button("Heaviest of any exercise") { gymExercise = nil }
+                    ForEach(userStore.knownExercises, id: \.self) { name in
+                        Button(name) { gymExercise = name }
+                    }
+                } label: {
+                    Label(gymExercise ?? "All exercises", systemImage: "line.3.horizontal.decrease.circle")
+                        .font(.caption.bold())
+                        .foregroundStyle(WorkoutType.gym.color)
+                }
+            }
+            AreaChartView(title: gymExercise.map { "\($0): Heaviest per Week (kg)" } ?? "Heaviest Gym Weight per Week (kg)",
+                          unit: "kg",
+                          data: weeklyGymMax(weeks: weeks),
+                          color: WorkoutType.gym.color,
+                          insight: gymHeadline(recent: recent, previous: previous),
+                          emptyMessage: "No data yet. This fills in as you log exercises after gym sessions.",
+                          period: .weekOfYear)
+        }
         .padding(.horizontal, 16)
     }
 
@@ -189,7 +205,7 @@ struct TrendsView: View {
 
     private func gymHeadline(recent: [DailyHealthData], previous: [DailyHealthData]) -> String {
         let top: ([DailyHealthData]) -> Double? = { days in
-            days.flatMap { $0.workouts(for: .gym) }.compactMap { userStore.gymWeight(for: $0.id) }.max()
+            days.flatMap { $0.workouts(for: .gym) }.compactMap(gymTop).max()
         }
         guard let now = top(recent) else { return "No gym weights logged in the last two weeks." }
         let current = Self.kg(now)
@@ -350,10 +366,18 @@ struct TrendsView: View {
     }
 
     /// The heaviest weight logged for any gym session that week.
+    /// A gym session's top weight: for the chosen exercise, or the heaviest of all.
+    private func gymTop(_ workout: HealthWorkout) -> Double? {
+        guard let name = gymExercise?.lowercased() else { return userStore.gymWeight(for: workout.id) }
+        return userStore.gymSets(for: workout.id)
+            .filter { $0.exercise.trimmingCharacters(in: .whitespaces).lowercased() == name && $0.weight > 0 }
+            .map(\.weight).max()
+    }
+
     private func weeklyGymMax(weeks: [WeekBucket]) -> [ChartDataPoint] {
         weeks.compactMap { w in
             w.days.flatMap { $0.workouts(for: .gym) }
-                .compactMap { userStore.gymWeight(for: $0.id) }
+                .compactMap(gymTop)
                 .max()
                 .map { ChartDataPoint(date: w.start, value: $0) }
         }.reversed()

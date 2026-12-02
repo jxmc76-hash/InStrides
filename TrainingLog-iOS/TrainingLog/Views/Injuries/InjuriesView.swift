@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import Charts
 
 /// All entries for one body part, newest first.
 struct InjuryGroup: Identifiable {
@@ -116,6 +117,7 @@ struct InjuriesView: View {
             ForEach(groups) { group in
                 Section {
                     if isExpanded(group) {
+                        InjuryRunningChart(group: group)
                         ForEach(group.entries) { injury in
                             Button { editInjury = injury } label: {
                                 InjuryEntryRow(injury: injury)
@@ -397,5 +399,92 @@ struct InjuryEditSheet: View {
         case 4...6: .orange
         default: .red
         }
+    }
+}
+
+// MARK: - Pain vs running
+
+/// Pain for one injury over time, above daily running distance for the same days, with a
+/// line comparing running before flare-ups with running the rest of the time.
+struct InjuryRunningChart: View {
+    let group: InjuryGroup
+    @Environment(HealthKitManager.self) private var hk
+
+    private let cal = Calendar.current
+
+    private var range: (start: Date, end: Date) {
+        let start = cal.date(byAdding: .day, value: -14, to: cal.startOfDay(for: group.firstDate)) ?? group.firstDate
+        let end = max(cal.startOfDay(for: group.latest.date), cal.startOfDay(for: .now))
+        return (start, end)
+    }
+
+    private var runKm: [(date: Date, km: Double)] {
+        hk.dailyData
+            .filter { $0.date >= range.start && $0.date <= range.end }
+            .map { ($0.date, $0.workouts(for: .run).compactMap(\.distanceKm).reduce(0, +)) }
+    }
+
+    private var painPoints: [(date: Date, pain: Int)] {
+        group.entries.map { (cal.startOfDay(for: $0.date), $0.pain) }.sorted { $0.date < $1.date }
+    }
+
+    /// Km run in the 7 days before a date.
+    private func kmBefore(_ date: Date) -> Double {
+        let from = cal.date(byAdding: .day, value: -7, to: date) ?? date
+        return runKm.filter { $0.date >= from && $0.date < date }.map(\.km).reduce(0, +)
+    }
+
+    private var summary: String? {
+        let points = painPoints
+        guard points.count >= 2 else {
+            return points.first.map { String(format: "You ran %.0f km in the week before this was logged.", kmBefore($0.date)) }
+        }
+        let flareDates = zip(points, points.dropFirst()).filter { $1.pain > $0.pain }.map(\.1.date)
+        guard !flareDates.isEmpty else { return "Pain hasn't risen between entries so far." }
+        let beforeFlares = flareDates.map(kmBefore).reduce(0, +) / Double(flareDates.count)
+        let weeks = max(1, Double(cal.dateComponents([.day], from: range.start, to: range.end).day ?? 7) / 7)
+        let usual = runKm.map(\.km).reduce(0, +) / weeks
+        let flares = flareDates.count == 1 ? "pain rose" : "pain rose (\(flareDates.count) times)"
+        return String(format: "In the week before %@ you ran %.0f km on average, vs %.0f km in a usual week.",
+                      flares, beforeFlares, usual)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Chart(painPoints, id: \.date) { p in
+                LineMark(x: .value("Day", p.date, unit: .day), y: .value("Pain", p.pain))
+                    .foregroundStyle(.red)
+                PointMark(x: .value("Day", p.date, unit: .day), y: .value("Pain", p.pain))
+                    .foregroundStyle(.red)
+                    .symbolSize(25)
+            }
+            .chartXScale(domain: range.start...range.end)
+            .chartYScale(domain: 0...10)
+            .chartYAxis { AxisMarks(position: .leading, values: [0, 5, 10]) }
+            .chartXAxis(.hidden)
+            .chartYAxisLabel("Pain")
+            .frame(height: 70)
+
+            Chart(runKm, id: \.date) { d in
+                BarMark(x: .value("Day", d.date, unit: .day), y: .value("km", d.km))
+                    .foregroundStyle(WorkoutType.run.color.opacity(0.8))
+            }
+            .chartXScale(domain: range.start...range.end)
+            .chartYAxis { AxisMarks(position: .leading, values: .automatic(desiredCount: 2)) }
+            .chartXAxis {
+                AxisMarks(values: .stride(by: .weekOfYear)) {
+                    AxisValueLabel(format: .dateTime.day().month(.abbreviated))
+                }
+            }
+            .chartYAxisLabel("Run km")
+            .frame(height: 60)
+
+            if let summary {
+                Text(summary)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 6)
     }
 }

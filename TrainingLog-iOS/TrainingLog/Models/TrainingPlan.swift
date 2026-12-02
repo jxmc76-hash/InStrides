@@ -37,6 +37,8 @@ final class PlanSession {
     var type: String = ""
     var target: String = ""
     var isComplete: Bool = false
+    /// Deliberately not done (a rest day, illness). Left out of completion and reminders.
+    var isSkipped: Bool = false
     var linkedWorkoutID: UUID? = nil
     var plan: TrainingPlan? = nil
 

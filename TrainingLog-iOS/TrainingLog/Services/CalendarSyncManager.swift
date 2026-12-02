@@ -53,7 +53,7 @@ final class CalendarSyncManager {
         // 3. Add the current sessions.
         var updated: [String: String] = [:]
         for plan in plans {
-            for session in plan.sessions {
+            for session in plan.sessions where !session.isSkipped {
                 let event = EKEvent(eventStore: store)
                 event.calendar = calendar
                 configureEvent(event, session: session, plan: plan, lengthMinutes: lengthMinutes)

@@ -19,6 +19,8 @@ struct PlanView: View {
     @State private var showAddPlan = false
     /// Plans whose sessions are showing; the rest show just their summary. Kept on this device.
     @AppStorage("expandedPlans") private var expandedPlansRaw = ""
+    /// Plans whose "archive it?" offer was turned down.
+    @AppStorage("declinedArchiveOffers") private var declinedArchiveRaw = ""
     @State private var showDescribePlan = false
     @State private var textPlan: TrainingPlan? = nil
     @State private var isSyncingCalendar = false
@@ -101,6 +103,9 @@ struct PlanView: View {
     @ViewBuilder
     private var planList: some View {
         List {
+            ForEach(plansToOfferArchive) { plan in
+                archiveOffer(plan)
+            }
             ForEach(plans) { plan in
                 Section {
                     planHeader(plan)
@@ -125,6 +130,18 @@ struct PlanView: View {
                     if isExpanded(plan) {
                     ForEach(todayFirst(plan.sessions)) { session in
                         sessionRow(session, plan: plan)
+                            .swipeActions(edge: .leading) {
+                                if !session.isComplete {
+                                    Button {
+                                        session.isSkipped.toggle()
+                                        try? context.save()
+                                    } label: {
+                                        Label(session.isSkipped ? "Unskip" : "Skip",
+                                              systemImage: session.isSkipped ? "arrow.uturn.backward" : "forward.end")
+                                    }
+                                    .tint(.gray)
+                                }
+                            }
                             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                 Button(role: .destructive) {
                                     let ids = CalendarSyncManager.shared.removeEvents(
@@ -246,7 +263,7 @@ struct PlanView: View {
         let expanded = isExpanded(plan)
         let count = plan.sessions.count
         let next = plan.sessions
-            .filter { !$0.isComplete && $0.date >= Calendar.current.startOfDay(for: .now) }
+            .filter { !$0.isComplete && !$0.isSkipped && $0.date >= Calendar.current.startOfDay(for: .now) }
             .min { $0.date < $1.date }
         return Button {
             withAnimation { toggleExpanded(plan) }
@@ -271,7 +288,8 @@ struct PlanView: View {
 
     @ViewBuilder
     private func planHeader(_ plan: TrainingPlan) -> some View {
-        let total = plan.sessions.count
+        // Skipped sessions don't count towards (or against) completion.
+        let total = plan.sessions.filter { !$0.isSkipped }.count
         let done = plan.sessions.filter(\.isComplete).count
         let race = plan.endDate
         let daysLeft = max(0, Calendar.current.dateComponents([.day], from: .now, to: race).day ?? 0)
@@ -348,6 +366,38 @@ struct PlanView: View {
 
     // MARK: - Archiving
 
+    /// Active plans that ended over a week ago and whose archive offer hasn't been declined.
+    private var plansToOfferArchive: [TrainingPlan] {
+        let cutoff = Calendar.current.date(byAdding: .day, value: -7, to: Calendar.current.startOfDay(for: .now)) ?? .now
+        let declined = Set(declinedArchiveRaw.split(separator: "\n").map(String.init))
+        return plans.filter { $0.endDate < cutoff && !declined.contains(planKey($0)) }
+    }
+
+    private func archiveOffer(_ plan: TrainingPlan) -> some View {
+        Section {
+            VStack(alignment: .leading, spacing: 10) {
+                Label("\(plan.title) ended on \(Self.shortDateFmt.string(from: plan.endDate)).",
+                      systemImage: "flag.checkered")
+                    .font(.subheadline.bold())
+                Text("Archive it to tidy up your plans? You can restore it at any time.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                HStack {
+                    Button("Archive") { withAnimation { archive(plan) } }
+                        .buttonStyle(.borderedProminent)
+                    Button("Not now") {
+                        withAnimation {
+                            declinedArchiveRaw = (declinedArchiveRaw.isEmpty ? "" : declinedArchiveRaw + "\n") + planKey(plan)
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                }
+                .font(.subheadline)
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
     /// Ends the plan today (if it hadn't already ended), archives it and takes its sessions
     /// off the calendar. Sessions are kept, so restoring brings everything back.
     private func archive(_ plan: TrainingPlan) {
@@ -395,7 +445,7 @@ struct PlanView: View {
     }
 
     private func archivedRow(_ plan: TrainingPlan) -> some View {
-        let total = plan.sessions.count
+        let total = plan.sessions.filter { !$0.isSkipped }.count
         let done = plan.sessions.filter(\.isComplete).count
         return VStack(alignment: .leading, spacing: 4) {
             Text(plan.title).font(.subheadline.bold())
@@ -451,7 +501,7 @@ struct PlanView: View {
     private func sessionRow(_ session: PlanSession, plan: TrainingPlan) -> some View {
         HStack(spacing: 12) {
             Circle()
-                .fill(session.isComplete ? Color.green : sessionColor(session.type))
+                .fill(session.isComplete ? Color.green : session.isSkipped ? Color.secondary.opacity(0.4) : sessionColor(session.type))
                 .frame(width: 10, height: 10)
 
             Button {
@@ -470,6 +520,13 @@ struct PlanView: View {
                     Text(session.target)
                         .font(.subheadline)
                         .lineLimit(2)
+                        .strikethrough(session.isSkipped)
+                        .foregroundStyle(session.isSkipped ? .secondary : .primary)
+                    if session.isSkipped {
+                        Text("Skipped")
+                            .font(.caption.bold())
+                            .foregroundStyle(.secondary)
+                    }
 
                     sessionTodos(session)
 
@@ -491,6 +548,7 @@ struct PlanView: View {
             Button {
                 haptic.impactOccurred()
                 session.isComplete.toggle()
+                if session.isComplete { session.isSkipped = false }
                 try? context.save()
             } label: {
                 Image(systemName: session.isComplete ? "checkmark.circle.fill" : "circle")
@@ -588,7 +646,8 @@ struct PlanView: View {
         var changed = false
 
         for plan in plans {
-            for session in plan.sessions.sorted(by: { $0.date < $1.date }) where session.linkedWorkoutID == nil {
+            for session in plan.sessions.sorted(by: { $0.date < $1.date })
+            where session.linkedWorkoutID == nil && !session.isSkipped {
                 guard let type = WorkoutType(rawValue: session.type.uppercased()) else { continue }
                 let match = allWorkouts
                     .filter { !used.contains($0.id) && $0.type == type
