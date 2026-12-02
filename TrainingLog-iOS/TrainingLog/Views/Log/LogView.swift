@@ -38,6 +38,7 @@ struct LogView: View {
             )) { item in
                 EnergyPickerSheet(date: item.date)
                     .environmentObject(userStore)
+                    .environment(hk)
             }
             .sheet(item: Binding(
                 get: { selectedWorkouts.map { SelectedWorkoutsItem(workouts: $0) } },

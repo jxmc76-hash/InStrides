@@ -6,6 +6,7 @@ struct PlanView: View {
     @Environment(HealthKitManager.self) private var hk
     @Environment(\.modelContext) private var context
     @EnvironmentObject var userStore: UserStore
+    @EnvironmentObject var todoStore: TodoStore
     @Query private var allPlans: [TrainingPlan]
     /// Active plans. Archived ones are listed separately and left out of matching and the calendar.
     private var plans: [TrainingPlan] { allPlans.filter { !$0.isArchived }.sorted { $0.startDate < $1.startDate } }
@@ -470,6 +471,8 @@ struct PlanView: View {
                         .font(.subheadline)
                         .lineLimit(2)
 
+                    sessionTodos(session)
+
                     if session.isComplete, let wid = session.linkedWorkoutID,
                        let wo = hk.dailyData.flatMap(\.workouts).first(where: { $0.id == wid }) {
                         linkedWorkoutSummary(wo)
@@ -497,6 +500,27 @@ struct PlanView: View {
             .buttonStyle(.plain)
         }
         .padding(.vertical, 2)
+    }
+
+    /// Improvement notes for this session: the ones written after it, or, for an upcoming
+    /// session, the latest open one from the same kind of workout.
+    @ViewBuilder
+    private func sessionTodos(_ session: PlanSession) -> some View {
+        let open = todoStore.openItems
+        if let wid = session.linkedWorkoutID, case let notes = open.filter({ $0.workoutID == wid }), !notes.isEmpty {
+            ForEach(notes) { note in
+                Label(note.text, systemImage: "lightbulb")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .lineLimit(2)
+            }
+        } else if !session.isComplete, session.date >= Calendar.current.startOfDay(for: .now),
+                  let last = open.first(where: { $0.workoutType == session.type.uppercased() }) {
+            Label("Last time: \(last.text)", systemImage: "lightbulb")
+                .font(.caption)
+                .foregroundStyle(.orange)
+                .lineLimit(2)
+        }
     }
 
     @ViewBuilder

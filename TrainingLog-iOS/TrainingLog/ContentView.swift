@@ -135,6 +135,7 @@ struct ContentView: View {
                 PlanView()
                     .environment(healthKit)
                     .environmentObject(userStore)
+                    .environmentObject(todoStore)
             }
             Tab("Injuries", systemImage: "bandage") {
                 InjuriesView()
@@ -191,6 +192,7 @@ struct ContentView: View {
         .sheet(isPresented: $showEnergyPicker) {
             EnergyPickerSheet(date: Calendar.current.startOfDay(for: .now))
                 .environmentObject(userStore)
+                .environment(healthKit)
         }
         .sheet(item: $workoutPrompt) { prompt in
             switch prompt {
@@ -237,7 +239,8 @@ struct ContentView: View {
         let recent = max(todoStore.promptsSince, cal.date(byAdding: .day, value: -3, to: today) ?? today)
         let waiting = healthKit.dailyData
             .flatMap(\.workouts)
-            .filter { $0.startDate >= recent && !todoStore.askedWorkoutIDs.contains($0.id) }
+            .filter { $0.startDate >= recent && !todoStore.askedWorkoutIDs.contains($0.id)
+                      && userStore.improvementPromptTypes.contains($0.type) }
             .sorted { $0.startDate < $1.startDate }
             .first { !shownPrompts.contains(WorkoutPrompt.improvement($0).id) }
         return waiting.map { .improvement($0) }

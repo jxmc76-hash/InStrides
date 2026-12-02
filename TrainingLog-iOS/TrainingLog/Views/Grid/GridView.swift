@@ -135,7 +135,12 @@ struct GridView: View {
         .onAppear {
             guard !collapseInitialised else { return }
             collapseInitialised = true
+            let thisWeek = Calendar.current.dateInterval(of: .weekOfYear, for: .now)?.start ?? .now
             for group in grouped where group.week < cutoff {
+                collapsedWeeks.insert(group.week)
+            }
+            // Fold away recent weeks with no workouts too, apart from this one.
+            for group in grouped where group.week < thisWeek && group.days.allSatisfy(\.workouts.isEmpty) {
                 collapsedWeeks.insert(group.week)
             }
         }
@@ -250,12 +255,14 @@ struct GridRow: View {
         let f = DateFormatter(); f.dateFormat = "d MMM"; return f
     }()
 
+    private var isToday: Bool { Calendar.current.isDateInToday(day.date) }
+
     var body: some View {
         HStack(spacing: 0) {
-            Text(Self.dateFmt.string(from: day.date))
+            Text(isToday ? "Today" : Self.dateFmt.string(from: day.date))
                 .frame(width: 72, alignment: .leading)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(isToday ? .caption.bold() : .caption)
+                .foregroundStyle(isToday ? Color.appTeal : Color.secondary)
                 .padding(.leading, 16)
 
             ForEach(columns) { col in
@@ -283,6 +290,7 @@ struct GridRow: View {
         }
         .padding(.vertical, 5)
         .padding(.trailing, 8)
+        .background(isToday ? Color.appTeal.opacity(0.08) : Color.clear)
     }
 }
 
@@ -373,7 +381,6 @@ struct ComposedScore {
 
 enum TrainingScores {
     private static let cal = Calendar.current
-    static let weeklyTarget = 5.0
 
     private static func clamp(_ x: Double) -> Double { min(1, max(0, x)) }
 
@@ -387,7 +394,8 @@ enum TrainingScores {
     }
 
     /// How fit you are compared with your own history, as of a given day.
-    static func fitness(days all: [DailyHealthData], asOf date: Date = .now) -> ComposedScore {
+    static func fitness(days all: [DailyHealthData], weeklyTarget: Int = 5, asOf date: Date = .now) -> ComposedScore {
+        let weeklyTarget = Double(max(1, weeklyTarget))
         let end = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: date)) ?? date
         func back(_ n: Int) -> Date { cal.date(byAdding: .day, value: -n, to: end) ?? end }
         var parts: [ScorePart] = []
@@ -504,9 +512,11 @@ struct ScoreCards: View {
     @Query private var injuries: [Injury]
     @State private var showing: ScoreKind? = nil
 
-    private var fitness: ComposedScore { TrainingScores.fitness(days: hk.dailyData) }
+    private var fitness: ComposedScore {
+        TrainingScores.fitness(days: hk.dailyData, weeklyTarget: userStore.weeklySessionTarget)
+    }
     private var fitnessTwoWeeksAgo: ComposedScore {
-        TrainingScores.fitness(days: hk.dailyData,
+        TrainingScores.fitness(days: hk.dailyData, weeklyTarget: userStore.weeklySessionTarget,
                                asOf: Calendar.current.date(byAdding: .day, value: -14, to: .now) ?? .now)
     }
     private var readiness: ComposedScore {
@@ -521,8 +531,12 @@ struct ScoreCards: View {
     }
 
     private var readinessCaption: String {
-        guard let r = readiness.total else { return readiness.missingReason ?? "" }
-        switch r {
+        readiness.total == nil ? (readiness.missingReason ?? "") : Self.readinessVerdict(readiness.total)
+    }
+
+    static func readinessVerdict(_ score: Int?) -> String {
+        guard let score else { return "Not enough data yet" }
+        switch score {
         case 75...: return "Good to train hard"
         case 55..<75: return "Train as normal"
         default: return "Take it easy today"
@@ -546,7 +560,7 @@ struct ScoreCards: View {
                 title: kind == .fitness ? "Fitness" : "Readiness",
                 score: kind == .fitness ? fitness : readiness,
                 explanation: kind == .fitness
-                    ? "How fit you are compared with your own history. It changes slowly: VO₂ max against your best in the last 3 years, sessions a week against a target of 5, and training minutes against your usual."
+                    ? "How fit you are compared with your own history. It changes slowly: VO₂ max against your best in the last 3 years, sessions a week against your target of \(userStore.weeklySessionTarget) (change it in Settings), and training minutes against your usual."
                     : "How ready you are to train today: last night's sleep against your usual, your energy score, whether this week's training is well above normal, and any injury logged in the last week. Parts with no data yet are left out.")
         }
     }

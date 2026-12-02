@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Scale + readability preview for InStrides V1 logo.
+  Shows: 200 px · 60 px · 29 px on both light and dark backgrounds.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 520" width="780" height="520">
+
+  <!-- Light background row label -->
+  <rect width="780" height="520" fill="#E8E8E8"/>
+  <rect x="0" y="0" width="780" height="260" fill="#EBEBEB"/>
+  <rect x="0" y="260" width="780" height="260" fill="#1A1A2E"/>
+
+  <text x="24" y="28" font-family="-apple-system, system-ui, sans-serif"
+    font-size="13" fill="#666">Light background</text>
+  <text x="24" y="292" font-family="-apple-system, system-ui, sans-serif"
+    font-size="13" fill="#888">Dark background</text>
+
+  <!-- Size labels (top) -->
+  <text x="155" y="52" text-anchor="middle" font-family="-apple-system, system-ui, sans-serif"
+    font-size="12" fill="#999">200 px</text>
+  <text x="410" y="52" text-anchor="middle" font-family="-apple-system, system-ui, sans-serif"
+    font-size="12" fill="#999">60 px</text>
+  <text x="560" y="52" text-anchor="middle" font-family="-apple-system, system-ui, sans-serif"
+    font-size="12" fill="#999">29 px</text>
+
+  <!-- LIGHT ROW — 200px logo -->
+  <svg x="55" y="58" width="200" height="200" viewBox="0 0 1024 1024">
+    <defs><clipPath id="p1"><rect width="1024" height="1024" rx="224"/></clipPath></defs>
+    <g clip-path="url(#p1)">
+      <rect width="1024" height="1024" fill="#E85D04"/>
+      <circle cx="460" cy="512" r="390" stroke="white" stroke-width="22" fill="none" opacity="0.18"/>
+      <circle cx="460" cy="512" r="268" stroke="white" stroke-width="28" fill="none" opacity="0.24"/>
+      <circle cx="460" cy="512" r="148" stroke="white" stroke-width="34" fill="none" opacity="0.30"/>
+      <path fill="white" d="M200,257 L570,257 L570,347 L460,347 L460,767 L360,767 L360,347 L240,347 L200,307 Z"/>
+      <path fill="white" d="M460,257 L560,257 L560,667 L780,667 L820,707 L820,767 L460,767 Z"/>
+    </g>
+  </svg>
+
+  <!-- LIGHT ROW — 60px logo -->
+  <svg x="380" y="128" width="60" height="60" viewBox="0 0 1024 1024">
+    <defs><clipPath id="p2"><rect width="1024" height="1024" rx="224"/></clipPath></defs>
+    <g clip-path="url(#p2)">
+      <rect width="1024" height="1024" fill="#E85D04"/>
+      <circle cx="460" cy="512" r="390" stroke="white" stroke-width="22" fill="none" opacity="0.18"/>
+      <circle cx="460" cy="512" r="268" stroke="white" stroke-width="28" fill="none" opacity="0.24"/>
+      <circle cx="460" cy="512" r="148" stroke="white" stroke-width="34" fill="none" opacity="0.30"/>
+      <path fill="white" d="M200,257 L570,257 L570,347 L460,347 L460,767 L360,767 L360,347 L240,347 L200,307 Z"/>
+      <path fill="white" d="M460,257 L560,257 L560,667 L780,667 L820,707 L820,767 L460,767 Z"/>
+    </g>
+  </svg>
+
+  <!-- LIGHT ROW — 29px logo -->
+  <svg x="545" y="143" width="29" height="29" viewBox="0 0 1024 1024">
+    <defs><clipPath id="p3"><rect width="1024" height="1024" rx="224"/></clipPath></defs>
+    <g clip-path="url(#p3)">
+      <rect width="1024" height="1024" fill="#E85D04"/>
+      <circle cx="460" cy="512" r="390" stroke="white" stroke-width="22" fill="none" opacity="0.18"/>
+      <circle cx="460" cy="512" r="268" stroke="white" stroke-width="28" fill="none" opacity="0.24"/>
+      <circle cx="460" cy="512" r="148" stroke="white" stroke-width="34" fill="none" opacity="0.30"/>
+      <path fill="white" d="M200,257 L570,257 L570,347 L460,347 L460,767 L360,767 L360,347 L240,347 L200,307 Z"/>
+      <path fill="white" d="M460,257 L560,257 L560,667 L780,667 L820,707 L820,767 L460,767 Z"/>
+    </g>
+  </svg>
+
+  <!-- Size labels (bottom row) -->
+  <text x="155" y="308" text-anchor="middle" font-family="-apple-system, system-ui, sans-serif"
+    font-size="12" fill="#666">200 px</text>
+  <text x="410" y="308" text-anchor="middle" font-family="-apple-system, system-ui, sans-serif"
+    font-size="12" fill="#666">60 px</text>
+  <text x="560" y="308" text-anchor="middle" font-family="-apple-system, system-ui, sans-serif"
+    font-size="12" fill="#666">29 px</text>
+
+  <!-- DARK ROW — 200px logo -->
+  <svg x="55" y="318" width="200" height="200" viewBox="0 0 1024 1024">
+    <defs><clipPath id="p4"><rect width="1024" height="1024" rx="224"/></clipPath></defs>
+    <g clip-path="url(#p4)">
+      <rect width="1024" height="1024" fill="#E85D04"/>
+      <circle cx="460" cy="512" r="390" stroke="white" stroke-width="22" fill="none" opacity="0.18"/>
+      <circle cx="460" cy="512" r="268" stroke="white" stroke-width="28" fill="none" opacity="0.24"/>
+      <circle cx="460" cy="512" r="148" stroke="white" stroke-width="34" fill="none" opacity="0.30"/>
+      <path fill="white" d="M200,257 L570,257 L570,347 L460,347 L460,767 L360,767 L360,347 L240,347 L200,307 Z"/>
+      <path fill="white" d="M460,257 L560,257 L560,667 L780,667 L820,707 L820,767 L460,767 Z"/>
+    </g>
+  </svg>
+
+  <!-- DARK ROW — 60px logo -->
+  <svg x="380" y="388" width="60" height="60" viewBox="0 0 1024 1024">
+    <defs><clipPath id="p5"><rect width="1024" height="1024" rx="224"/></clipPath></defs>
+    <g clip-path="url(#p5)">
+      <rect width="1024" height="1024" fill="#E85D04"/>
+      <circle cx="460" cy="512" r="390" stroke="white" stroke-width="22" fill="none" opacity="0.18"/>
+      <circle cx="460" cy="512" r="268" stroke="white" stroke-width="28" fill="none" opacity="0.24"/>
+      <circle cx="460" cy="512" r="148" stroke="white" stroke-width="34" fill="none" opacity="0.30"/>
+      <path fill="white" d="M200,257 L570,257 L570,347 L460,347 L460,767 L360,767 L360,347 L240,347 L200,307 Z"/>
+      <path fill="white" d="M460,257 L560,257 L560,667 L780,667 L820,707 L820,767 L460,767 Z"/>
+    </g>
+  </svg>
+
+  <!-- DARK ROW — 29px logo -->
+  <svg x="545" y="403" width="29" height="29" viewBox="0 0 1024 1024">
+    <defs><clipPath id="p6"><rect width="1024" height="1024" rx="224"/></clipPath></defs>
+    <g clip-path="url(#p6)">
+      <rect width="1024" height="1024" fill="#E85D04"/>
+      <circle cx="460" cy="512" r="390" stroke="white" stroke-width="22" fill="none" opacity="0.18"/>
+      <circle cx="460" cy="512" r="268" stroke="white" stroke-width="28" fill="none" opacity="0.24"/>
+      <circle cx="460" cy="512" r="148" stroke="white" stroke-width="34" fill="none" opacity="0.30"/>
+      <path fill="white" d="M200,257 L570,257 L570,347 L460,347 L460,767 L360,767 L360,347 L240,347 L200,307 Z"/>
+      <path fill="white" d="M460,257 L560,257 L560,667 L780,667 L820,707 L820,767 L460,767 Z"/>
+    </g>
+  </svg>
+
+  <text x="390" y="512" text-anchor="middle"
+    font-family="-apple-system, system-ui, sans-serif"
+    font-size="12" fill="#555">V1 — Direction · all sizes</text>
+
+</svg>

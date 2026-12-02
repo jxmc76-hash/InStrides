@@ -1,31 +1,72 @@
 import SwiftUI
 import FoundationModels
 
+/// Weekly coaching tips from Apple Intelligence, kept on the device so they're only
+/// rewritten once a week (or when asked).
 @Observable
 @MainActor
 final class InsightViewModel {
-    var text: String = ""
+    var text: String = UserDefaults.standard.string(forKey: InsightViewModel.textKey) ?? ""
+    var generatedAt: Date? = UserDefaults.standard.object(forKey: InsightViewModel.dateKey) as? Date
     var isLoading = false
     var error: String? = nil
 
+    private static let textKey = "coachInsightText"
+    private static let dateKey = "coachInsightDate"
+
+    var isStale: Bool {
+        guard let generatedAt, !text.isEmpty else { return true }
+        return Date().timeIntervalSince(generatedAt) > 7 * 24 * 3600
+    }
+
+    /// Keeps just the bullet points, in case the model adds an introduction or sign-off.
+    static func tips(from reply: String) -> String {
+        let lines = reply.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+        let bullets = lines.filter { $0.hasPrefix("•") || $0.hasPrefix("-") || $0.hasPrefix("*") }
+            .map { "• " + $0.drop(while: { "•-* ".contains($0) }) }
+        return bullets.isEmpty ? reply.trimmingCharacters(in: .whitespacesAndNewlines)
+                               : bullets.prefix(3).joined(separator: "\n")
+    }
+
     func refresh(summary: String) async {
+        guard !isLoading else { return }
+        switch SystemLanguageModel.default.availability {
+        case .available: break
+        case .unavailable(.appleIntelligenceNotEnabled):
+            error = "Turn on Apple Intelligence in Settings to get coaching tips."
+            return
+        case .unavailable(.modelNotReady):
+            error = "Apple Intelligence is still getting ready. Try again later."
+            return
+        default:
+            error = "Coaching tips need Apple Intelligence, which isn't available on this device."
+            return
+        }
+
         isLoading = true
         error = nil
-        text = ""
+        defer { isLoading = false }
 
         do {
-            let session = LanguageModelSession()
-            let prompt = """
-            You are a personal running and fitness coach. Based on these weekly training metrics, provide 2-3 concise, actionable insights (no more than 80 words total). Focus on trends, patterns, or recommendations.
+            let session = LanguageModelSession(instructions: """
+                You are a practical running and fitness coach. Write in British English, speaking to \
+                the athlete as "you". Reply with exactly 3 tips, each on its own line starting with "• ", \
+                and nothing else: no greeting, introduction or sign-off. Each tip is one sentence of at \
+                most 20 words. Only use the numbers given; never invent targets, paces or distances, and \
+                never suggest more sessions than the athlete's weekly target. No medical advice.
+                """)
+            let response = try await session.respond(to: """
+                Here is the athlete's training summary. Give 3 tips for the coming week.
 
-            \(summary)
-            """
-            let response = try await session.respond(to: prompt)
-            text = response.content
+                \(summary)
+                """)
+            text = Self.tips(from: response.content)
+            generatedAt = Date()
+            UserDefaults.standard.set(text, forKey: Self.textKey)
+            UserDefaults.standard.set(generatedAt, forKey: Self.dateKey)
         } catch {
-            self.error = "On-device AI not available on this device, or could not generate insights."
+            self.error = "Couldn't write coaching tips just now. Tap ↻ to try again."
         }
-        isLoading = false
     }
 }
 
@@ -33,10 +74,14 @@ struct InsightCard: View {
     let summary: String
     @State private var vm = InsightViewModel()
 
+    private static let dateFmt: DateFormatter = {
+        let f = DateFormatter(); f.dateFormat = "EEE d MMM"; return f
+    }()
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Label("AI Insights", systemImage: "sparkles")
+                Label("Coach's Tips", systemImage: "sparkles")
                     .font(.subheadline.bold())
                     .foregroundStyle(.white)
                 Spacer()
@@ -77,12 +122,20 @@ struct InsightCard: View {
                     .font(.subheadline)
                     .foregroundStyle(.white)
                     .lineSpacing(4)
+                if let at = vm.generatedAt {
+                    Text("Written \(Self.dateFmt.string(from: at)) · refreshes weekly")
+                        .font(.caption2)
+                        .foregroundStyle(.white.opacity(0.7))
+                }
             }
+        }
+        .task(id: summary.isEmpty) {
+            if !summary.isEmpty && vm.isStale { await vm.refresh(summary: summary) }
         }
         .padding(16)
         .background(
             LinearGradient(
-                colors: [Color(hex: "#7C3AED"), Color(hex: "#4F46E5")],
+                colors: [Color.appTeal, Color(hex: "#076E69")],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             ),

@@ -102,6 +102,7 @@ struct NaturalLanguagePlanSheet: View {
     let plan: TrainingPlan?
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject var userStore: UserStore
 
     @State private var input = ""
     @State private var isProcessing = false
@@ -113,8 +114,6 @@ struct NaturalLanguagePlanSheet: View {
 
     /// Most sessions one request may add, to guard against a runaway pattern.
     private static let maxSessions = 400
-    /// New sessions are timed for 7am, matching the default session reminder.
-    private static let sessionHour = 7
 
     private static let dateFmt: DateFormatter = {
         let f = DateFormatter()
@@ -467,7 +466,7 @@ struct NaturalLanguagePlanSheet: View {
             let session = listed[u.number - 1]
             if removing.contains(where: { $0 === session }) { continue }
             if result.updates.contains(where: { $0.session === session }) { continue }
-            result.updates.append((session, DraftSession(date: at7am(day), type: type, target: u.target)))
+            result.updates.append((session, DraftSession(date: atSessionTime(day), type: type, target: u.target)))
         }
         return result
     }
@@ -514,7 +513,7 @@ struct NaturalLanguagePlanSheet: View {
         while day <= end && drafts.count <= Self.maxSessions {
             let include = repeats == "weekly" ? weekdays.contains(cal.component(.weekday, from: day)) : true
             if include {
-                drafts.append(DraftSession(date: at7am(day), type: type, target: p.target))
+                drafts.append(DraftSession(date: atSessionTime(day), type: type, target: p.target))
             }
             day = cal.date(byAdding: .day, value: 1, to: day) ?? end.addingTimeInterval(86_400)
         }
@@ -547,8 +546,9 @@ struct NaturalLanguagePlanSheet: View {
         return Set(names.compactMap { lower.contains($0.key) ? $0.value : nil })
     }
 
-    private func at7am(_ day: Date) -> Date {
-        Calendar.current.date(bySettingHour: Self.sessionHour, minute: 0, second: 0, of: day) ?? day
+    /// New sessions are set for the default session time from Settings.
+    private func atSessionTime(_ day: Date) -> Date {
+        userStore.sessionDate(on: day)
     }
 
     // MARK: - Saving

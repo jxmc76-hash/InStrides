@@ -42,6 +42,7 @@ struct AddPlanSheet: View {
 
 struct AddSessionSheet: View {
     let plan: TrainingPlan
+    @EnvironmentObject var userStore: UserStore
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @State private var date = Date()
@@ -99,8 +100,7 @@ struct AddSessionSheet: View {
                     Button(days.count > 1 ? "Add \(days.count)" : "Add") {
                         let cal = Calendar.current
                         for day in days {
-                            // 7am, matching the default session reminder.
-                            let at = cal.date(bySettingHour: 7, minute: 0, second: 0, of: day) ?? day
+                            let at = userStore.sessionDate(on: day)
                             plan.sessions.append(PlanSession(date: at, type: type.rawValue, target: target))
                         }
                         // Stretch the plan to cover sessions added before its start or after its end.

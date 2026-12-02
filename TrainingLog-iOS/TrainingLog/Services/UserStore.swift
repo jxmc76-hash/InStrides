@@ -18,6 +18,21 @@ final class UserStore: ObservableObject {
         return Calendar.current.date(from: c) ?? Date()
     }()
     @Published var sessionLengthMinutes: Int = 60
+    /// Sessions a week that count as fully consistent in the fitness score.
+    @Published var weeklySessionTarget: Int = 5
+    /// Time of day new plan sessions are given.
+    @Published var defaultSessionTime: Date = {
+        var c = DateComponents(); c.hour = 7; c.minute = 0
+        return Calendar.current.date(from: c) ?? Date()
+    }()
+    /// Workout types that get the "anything to improve?" question.
+    @Published var improvementPromptTypes: Set<WorkoutType> = Set(WorkoutType.allCases)
+
+    /// `day` at the default session time.
+    func sessionDate(on day: Date) -> Date {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: defaultSessionTime)
+        return Calendar.current.date(bySettingHour: c.hour ?? 7, minute: c.minute ?? 0, second: 0, of: day) ?? day
+    }
 
     private let columnsKey      = "selectedColumns"
     /// Energy scores out of 10.
@@ -32,6 +47,9 @@ final class UserStore: ObservableObject {
     private let sessionReminderOnKey   = "sessionReminderEnabled"
     private let sessionReminderTimeKey = "sessionReminderTime"
     private let sessionLengthKey       = "sessionLengthMinutes"
+    private let weeklyTargetKey        = "weeklySessionTarget"
+    private let defaultSessionTimeKey  = "defaultSessionTime"
+    private let improvementTypesKey    = "improvementPromptTypes"
 
     private let cloud = NSUbiquitousKeyValueStore.default
 
@@ -167,6 +185,9 @@ final class UserStore: ObservableObject {
         UserDefaults.standard.set(sessionReminderEnabled, forKey: sessionReminderOnKey)
         UserDefaults.standard.set(sessionReminderTime.timeIntervalSinceReferenceDate, forKey: sessionReminderTimeKey)
         UserDefaults.standard.set(sessionLengthMinutes, forKey: sessionLengthKey)
+        UserDefaults.standard.set(weeklySessionTarget, forKey: weeklyTargetKey)
+        UserDefaults.standard.set(defaultSessionTime.timeIntervalSinceReferenceDate, forKey: defaultSessionTimeKey)
+        UserDefaults.standard.set(improvementPromptTypes.map(\.rawValue), forKey: improvementTypesKey)
     }
 
     private func load() {
@@ -197,6 +218,13 @@ final class UserStore: ObservableObject {
         }
         let length = UserDefaults.standard.integer(forKey: sessionLengthKey)
         if length > 0 { sessionLengthMinutes = length }
+        let target = UserDefaults.standard.integer(forKey: weeklyTargetKey)
+        if target > 0 { weeklySessionTarget = target }
+        let sessionTime = UserDefaults.standard.double(forKey: defaultSessionTimeKey)
+        if sessionTime != 0 { defaultSessionTime = Date(timeIntervalSinceReferenceDate: sessionTime) }
+        if let raw = UserDefaults.standard.stringArray(forKey: improvementTypesKey) {
+            improvementPromptTypes = Set(raw.compactMap(WorkoutType.init(rawValue:)))
+        }
     }
 }
 

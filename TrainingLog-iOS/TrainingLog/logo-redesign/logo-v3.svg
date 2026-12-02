@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  InStrides logo V3 — "Precision" (stylish revision)
+  · Refined letter proportions: slightly slimmer strokes, better balance
+  · T: deeper V-notch cut into the stem base (40 px deep)
+  · L: elongated rightward-pointing foot
+  · Rings replaced with 270° open arcs (gap faces upper-right) — feels
+    intentional and dynamic rather than generic concentric circles
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <clipPath id="v3clip">
+      <rect width="1024" height="1024" rx="224"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#v3clip)">
+
+    <rect width="1024" height="1024" fill="#E85D04"/>
+
+    <!--
+      Three 270° arcs — each starts at 3 o'clock, sweeps clockwise through
+      6, 9 and 12, and ends at 12 o'clock, leaving a gap in the upper-right.
+      Centre: (482, 512).  stroke-linecap="round" gives clean rounded ends.
+
+      SVG arc syntax: M start A r,r 0 large-arc,sweep end
+        large-arc=1 (270° > 180°), sweep=1 (clockwise)
+    -->
+
+    <!-- Outer arc  r=368 -->
+    <path d="M 850,512 A 368,368 0 1,1 482,144"
+      stroke="white" stroke-width="18" fill="none"
+      stroke-linecap="round" opacity="0.20"/>
+
+    <!-- Middle arc  r=256 -->
+    <path d="M 738,512 A 256,256 0 1,1 482,256"
+      stroke="white" stroke-width="26" fill="none"
+      stroke-linecap="round" opacity="0.27"/>
+
+    <!-- Inner arc  r=144 -->
+    <path d="M 626,512 A 144,144 0 1,1 482,368"
+      stroke="white" stroke-width="34" fill="none"
+      stroke-linecap="round" opacity="0.34"/>
+
+    <!--
+      T letter — refined
+        Crossbar: x 190–552, y 264–348  (84 px tall, 362 px wide)
+        Stem:     x 364–450, y 348–767  (86 px wide)
+        Detail:   V-notch at stem base, 54 px wide × 40 px deep,
+                  centred at x 407
+    -->
+    <path fill="white" d="
+      M 190,264
+      L 552,264
+      L 552,348
+      L 450,348
+      L 450,767
+      L 434,767
+      L 407,727
+      L 380,767
+      L 364,767
+      L 364,348
+      L 190,348
+      Z
+    "/>
+
+    <!--
+      L letter — refined
+        Vertical: x 510–598, y 264–767  (88 px wide)
+        Base:     x 510–800, y 672–767  (95 px tall)
+        Detail:   rightward-pointing triangle at foot end,
+                  tip at (834, 719)
+    -->
+    <path fill="white" d="
+      M 510,264
+      L 598,264
+      L 598,672
+      L 800,672
+      L 834,719
+      L 800,767
+      L 510,767
+      Z
+    "/>
+
+  </g>
+</svg>

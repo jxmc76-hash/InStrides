@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  InStrides logo V1 — "Direction"
+  55 px gap between T and L so they read as two clear letters.
+  45° angled terminal on T bottom-left; matching cut on L foot top-right.
+  Three rings ripple from the centre of the gap.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <clipPath id="v1clip">
+      <rect width="1024" height="1024" rx="224"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#v1clip)">
+
+    <rect width="1024" height="1024" fill="#E85D04"/>
+
+    <!-- Rings centred between T and L (x≈482, y=512) -->
+    <circle cx="482" cy="512" r="390" stroke="white" stroke-width="22" fill="none" opacity="0.18"/>
+    <circle cx="482" cy="512" r="268" stroke="white" stroke-width="28" fill="none" opacity="0.24"/>
+    <circle cx="482" cy="512" r="148" stroke="white" stroke-width="34" fill="none" opacity="0.30"/>
+
+    <!--
+      T  — crossbar x 185–555, y 257–347
+           stem     x 360–455, y 347–767
+      Custom: bottom-left corner of crossbar cut at 45°
+    -->
+    <path fill="white" d="
+      M 185,257
+      L 555,257
+      L 555,347
+      L 455,347
+      L 455,767
+      L 360,767
+      L 360,347
+      L 225,347
+      L 185,307
+      Z
+    "/>
+
+    <!--
+      L  — vertical x 510–610, y 257–767  (55 px gap after T)
+           base     x 510–830, y 667–767
+      Custom: top-right corner of foot cut at 45°
+    -->
+    <path fill="white" d="
+      M 510,257
+      L 610,257
+      L 610,667
+      L 790,667
+      L 830,707
+      L 830,767
+      L 510,767
+      Z
+    "/>
+
+  </g>
+</svg>

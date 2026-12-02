@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 480" width="1060" height="480">
+  <rect width="1060" height="480" fill="#F2F2F2"/>
+  <text x="530" y="44" text-anchor="middle"
+    font-family="-apple-system, system-ui, sans-serif"
+    font-size="22" font-weight="500" fill="#333">InStrides — logo redesign</text>
+
+  <!-- V1 -->
+  <svg x="40" y="68" width="300" height="300" viewBox="0 0 1024 1024">
+    <defs><clipPath id="c1"><rect width="1024" height="1024" rx="224"/></clipPath></defs>
+    <g clip-path="url(#c1)">
+      <rect width="1024" height="1024" fill="#E85D04"/>
+      <circle cx="482" cy="512" r="390" stroke="white" stroke-width="22" fill="none" opacity="0.18"/>
+      <circle cx="482" cy="512" r="268" stroke="white" stroke-width="28" fill="none" opacity="0.24"/>
+      <circle cx="482" cy="512" r="148" stroke="white" stroke-width="34" fill="none" opacity="0.30"/>
+      <path fill="white" d="M185,257 L555,257 L555,347 L455,347 L455,767 L360,767 L360,347 L225,347 L185,307 Z"/>
+      <path fill="white" d="M510,257 L610,257 L610,667 L790,667 L830,707 L830,767 L510,767 Z"/>
+    </g>
+  </svg>
+
+  <!-- V2 -->
+  <svg x="380" y="68" width="300" height="300" viewBox="0 0 1024 1024">
+    <defs><clipPath id="c2"><rect width="1024" height="1024" rx="224"/></clipPath></defs>
+    <g clip-path="url(#c2)">
+      <rect width="1024" height="1024" fill="#E85D04"/>
+      <circle cx="482" cy="512" r="355" stroke="white" stroke-width="34" fill="none" opacity="0.26"/>
+      <circle cx="482" cy="512" r="195" stroke="white" stroke-width="42" fill="none" opacity="0.33"/>
+      <path fill="white" d="M185,257 L545,257 L595,302 L545,347 L455,347 L455,767 L360,767 L360,347 L185,347 Z"/>
+      <path fill="white" d="M510,257 L570,257 L610,297 L610,667 L830,667 L830,767 L510,767 Z"/>
+    </g>
+  </svg>
+
+  <!-- V3 stylish revision -->
+  <svg x="720" y="68" width="300" height="300" viewBox="0 0 1024 1024">
+    <defs><clipPath id="c3"><rect width="1024" height="1024" rx="224"/></clipPath></defs>
+    <g clip-path="url(#c3)">
+      <rect width="1024" height="1024" fill="#E85D04"/>
+      <path d="M 850,512 A 368,368 0 1,1 482,144" stroke="white" stroke-width="18" fill="none" stroke-linecap="round" opacity="0.20"/>
+      <path d="M 738,512 A 256,256 0 1,1 482,256" stroke="white" stroke-width="26" fill="none" stroke-linecap="round" opacity="0.27"/>
+      <path d="M 626,512 A 144,144 0 1,1 482,368" stroke="white" stroke-width="34" fill="none" stroke-linecap="round" opacity="0.34"/>
+      <path fill="white" d="M190,264 L552,264 L552,348 L450,348 L450,767 L434,767 L407,727 L380,767 L364,767 L364,348 L190,348 Z"/>
+      <path fill="white" d="M510,264 L598,264 L598,672 L800,672 L834,719 L800,767 L510,767 Z"/>
+    </g>
+  </svg>
+
+  <text x="190" y="392" text-anchor="middle" font-family="-apple-system, system-ui, sans-serif" font-size="17" font-weight="600" fill="#222">V1 — Direction</text>
+  <text x="190" y="414" text-anchor="middle" font-family="-apple-system, system-ui, sans-serif" font-size="13" fill="#666">45° cuts · 3 full rings</text>
+  <text x="530" y="392" text-anchor="middle" font-family="-apple-system, system-ui, sans-serif" font-size="17" font-weight="600" fill="#222">V2 — Momentum</text>
+  <text x="530" y="414" text-anchor="middle" font-family="-apple-system, system-ui, sans-serif" font-size="13" fill="#666">Arrow tip on T · 2 bold rings</text>
+  <text x="870" y="392" text-anchor="middle" font-family="-apple-system, system-ui, sans-serif" font-size="17" font-weight="600" fill="#222">V3 — Precision ✦</text>
+  <text x="870" y="414" text-anchor="middle" font-family="-apple-system, system-ui, sans-serif" font-size="13" fill="#666">V-notch · pointed L · open arcs</text>
+  <text x="530" y="456" text-anchor="middle" font-family="-apple-system, system-ui, sans-serif" font-size="12" fill="#999">Rings ripple from the gap between T and L</text>
+</svg>

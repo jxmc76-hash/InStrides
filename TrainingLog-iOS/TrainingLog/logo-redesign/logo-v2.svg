@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  InStrides logo V2 — "Momentum"
+  55 px gap between T and L.
+  T crossbar ends in a rightward arrowhead tip.
+  L vertical has a 45° cut at its top-right corner.
+  Two bold rings.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <clipPath id="v2clip">
+      <rect width="1024" height="1024" rx="224"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#v2clip)">
+
+    <rect width="1024" height="1024" fill="#E85D04"/>
+
+    <!-- Two bold rings centred between T and L -->
+    <circle cx="482" cy="512" r="355" stroke="white" stroke-width="34" fill="none" opacity="0.26"/>
+    <circle cx="482" cy="512" r="195" stroke="white" stroke-width="42" fill="none" opacity="0.33"/>
+
+    <!--
+      T  — crossbar x 185–545 then arrowhead to (595,302) and back
+           stem     x 360–455, y 347–767
+    -->
+    <path fill="white" d="
+      M 185,257
+      L 545,257
+      L 595,302
+      L 545,347
+      L 455,347
+      L 455,767
+      L 360,767
+      L 360,347
+      L 185,347
+      Z
+    "/>
+
+    <!--
+      L  — vertical x 510–610, y 257–767
+           base     x 510–830, y 667–767
+      Custom: top-right corner of vertical cut at 45°
+    -->
+    <path fill="white" d="
+      M 510,257
+      L 570,257
+      L 610,297
+      L 610,667
+      L 830,667
+      L 830,767
+      L 510,767
+      Z
+    "/>
+
+  </g>
+</svg>

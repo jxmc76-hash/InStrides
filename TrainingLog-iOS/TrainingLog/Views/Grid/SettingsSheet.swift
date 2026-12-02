@@ -34,6 +34,37 @@ struct SettingsSheet: View {
                 }
 
                 Section {
+                    Stepper("Weekly target: \(userStore.weeklySessionTarget) sessions",
+                            value: $userStore.weeklySessionTarget, in: 1...14)
+                        .onChange(of: userStore.weeklySessionTarget) { _, _ in userStore.persist() }
+                } header: {
+                    Text("Fitness Score")
+                } footer: {
+                    Text("Training this many sessions a week scores full marks for consistency.")
+                }
+
+                Section {
+                    ForEach(WorkoutType.allCases) { type in
+                        Toggle(isOn: Binding(
+                            get: { userStore.improvementPromptTypes.contains(type) },
+                            set: { on in
+                                if on { userStore.improvementPromptTypes.insert(type) }
+                                else { userStore.improvementPromptTypes.remove(type) }
+                                userStore.persist()
+                            })) {
+                            Label(type.displayName.capitalized, systemImage: type.icon)
+                        }
+                    }
+                } header: {
+                    Text("Ask About Improvements After")
+                } footer: {
+                    Text("After these workouts you'll be asked if there's anything to improve next time.")
+                }
+
+                Section {
+                    DatePicker("New sessions at", selection: $userStore.defaultSessionTime,
+                               displayedComponents: .hourAndMinute)
+                        .onChange(of: userStore.defaultSessionTime) { _, _ in userStore.persist() }
                     Picker("Session length", selection: $userStore.sessionLengthMinutes) {
                         ForEach([30, 45, 60, 75, 90, 120], id: \.self) { minutes in
                             Text("\(minutes) min").tag(minutes)
@@ -43,7 +74,7 @@ struct SettingsSheet: View {
                 } header: {
                     Text("Calendar")
                 } footer: {
-                    Text("How long each session appears in your calendar. Tap the calendar button on the Plan tab to update it.")
+                    Text("The time new plan sessions are set for, and how long each appears in your calendar. Tap the calendar button on the Plan tab to update it.")
                 }
             }
             .navigationTitle("Settings")

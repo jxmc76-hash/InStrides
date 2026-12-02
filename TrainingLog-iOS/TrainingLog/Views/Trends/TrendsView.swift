@@ -28,6 +28,9 @@ struct TrendsView: View {
         let weeks = lastWeeks()
         let (recent, previous) = fortnights()
 
+        InsightCard(summary: coachSummary(recent: recent, previous: previous))
+            .padding(.horizontal, 16)
+
         AreaChartView(title: "Fitness Score (out of 100)",
                       unit: "score",
                       data: weeklyFitness(weeks: weeks),
@@ -198,6 +201,36 @@ struct TrendsView: View {
             : "Top weight \(current), down \(Self.kg(-diff)) on the fortnight before."
     }
 
+    // MARK: - Coach's summary
+
+    /// Plain-text facts for the coaching tips: the score breakdowns and the two-week headlines.
+    private func coachSummary(recent: [DailyHealthData], previous: [DailyHealthData]) -> String {
+        guard !hk.dailyData.isEmpty else { return "" }
+        let fitness = TrainingScores.fitness(days: hk.dailyData, weeklyTarget: userStore.weeklySessionTarget)
+        let readiness = TrainingScores.readiness(days: hk.dailyData, energy: { userStore.energy(for: $0) },
+                                                 injuries: injuries)
+        var lines: [String] = ["Weekly sessions target: \(userStore.weeklySessionTarget)"]
+        if let f = fitness.total {
+            lines.append("Fitness score \(f)/100: " + fitness.parts.map { "\($0.name) \(Int($0.points))/\(Int($0.maxPoints)) (\($0.detail))" }.joined(separator: "; "))
+        }
+        if let r = readiness.total {
+            lines.append("Readiness today \(r)/100: " + readiness.parts.map { "\($0.name): \($0.detail)" }.joined(separator: "; "))
+        }
+        let cal = Calendar.current
+        let sessions = recent.flatMap(\.workouts)
+        let byType = Dictionary(grouping: sessions, by: \.type).map { "\($0.value.count) \($0.key.displayName.lowercased())" }
+        lines.append("Last 2 weeks: \(sessions.count) sessions (\(byType.joined(separator: ", ")))")
+        lines.append(runHeadline(recent: recent, previous: previous))
+        lines.append(weightHeadline(recent: recent, previous: previous))
+        lines.append(vo2Headline(recent: recent, previous: previous))
+        lines.append(energyHeadline(recent: recent, previous: previous))
+        lines.append(sleepHeadline(recent: recent, previous: previous))
+        let since = cal.date(byAdding: .day, value: -14, to: .now) ?? .now
+        let pains = injuries.filter { $0.date >= since }.map { "\($0.bodyPart) pain \($0.pain)/10" }
+        if !pains.isEmpty { lines.append("Injuries logged recently: " + Set(pains).sorted().joined(separator: ", ")) }
+        return lines.joined(separator: "\n")
+    }
+
     // MARK: - Fitness and readiness
 
     private func readinessOn(_ day: Date) -> Int? {
@@ -207,15 +240,16 @@ struct TrendsView: View {
 
     private func fitnessHeadline() -> String {
         let cal = Calendar.current
-        guard let now = TrainingScores.fitness(days: hk.dailyData).total else { return "Not enough data for a fitness score yet." }
-        let then = TrainingScores.fitness(days: hk.dailyData,
+        let target = userStore.weeklySessionTarget
+        guard let now = TrainingScores.fitness(days: hk.dailyData, weeklyTarget: target).total else { return "Not enough data for a fitness score yet." }
+        let then = TrainingScores.fitness(days: hk.dailyData, weeklyTarget: target,
                                           asOf: cal.date(byAdding: .day, value: -14, to: .now) ?? .now).total
         guard let then else { return "Fitness score \(now)." }
         let diff = now - then
         if abs(diff) < 2 { return "Fitness steady at \(now)." }
         return diff > 0
-            ? "Fitness up \(diff) to \(now) over the last two weeks."
-            : "Fitness down \(-diff) to \(now) over the last two weeks."
+            ? "Fitness up \(diff) points to \(now) over the last two weeks."
+            : "Fitness down \(-diff) points to \(now) over the last two weeks."
     }
 
     /// Average daily readiness for the last 14 days against the 14 before.
@@ -241,7 +275,8 @@ struct TrendsView: View {
         let cal = Calendar.current
         return weeks.compactMap { w in
             let weekEnd = cal.date(byAdding: .day, value: 6, to: w.start) ?? w.start
-            return TrainingScores.fitness(days: hk.dailyData, asOf: min(weekEnd, .now)).total
+            return TrainingScores.fitness(days: hk.dailyData, weeklyTarget: userStore.weeklySessionTarget,
+                                          asOf: min(weekEnd, .now)).total
                 .map { ChartDataPoint(date: w.start, value: Double($0)) }
         }.reversed()
     }
