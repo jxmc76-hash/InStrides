@@ -22,7 +22,7 @@ struct LogView: View {
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     Picker("Section", selection: $section) {
-                        Text("Sessions").tag(LogSection.sessions)
+                        Text("Diary").tag(LogSection.sessions)
                         Text(todoStore.openItems.isEmpty ? "To-Do" : "To-Do (\(todoStore.openItems.count))")
                             .tag(LogSection.todo)
                     }
@@ -292,6 +292,7 @@ struct SelectedWorkoutsItem: Identifiable {
 
 struct TodoListView: View {
     @Environment(HealthKitManager.self) private var hk
+    @Environment(UndoCenter.self) private var undoCenter
     @EnvironmentObject var todoStore: TodoStore
     @Query private var plans: [TrainingPlan]
     @State private var showAdd = false
@@ -380,13 +381,14 @@ struct TodoListView: View {
     private func row(_ item: TodoItem) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Button {
-                todoStore.setDone(item, !item.isDone)
+                withAnimation { todoStore.setDone(item, !item.isDone) }
             } label: {
                 Image(systemName: item.isDone ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
                     .foregroundStyle(item.isDone ? Color.green : Color.secondary)
             }
             .buttonStyle(.plain)
+            .sensoryFeedback(.success, trigger: item.isDone) { _, done in done }
 
             Button { editing = item } label: {
                 VStack(alignment: .leading, spacing: 4) {
@@ -419,6 +421,11 @@ struct TodoListView: View {
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button(role: .destructive) {
                 todoStore.delete(item)
+                undoCenter.show("To-do deleted") {
+                    var restored = item
+                    restored.isDeleted = false
+                    todoStore.update(restored)
+                }
             } label: {
                 Label("Delete", systemImage: "trash")
             }

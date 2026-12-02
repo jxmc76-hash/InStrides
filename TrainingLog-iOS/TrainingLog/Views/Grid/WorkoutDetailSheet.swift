@@ -157,6 +157,60 @@ struct WorkoutDetailSheet: View {
     }
 }
 
+/// The exercise rows (name, weight, reps) used both when editing a gym session and in the
+/// after-workout sheet. Place inside a Form.
+struct GymSetsEditor: View {
+    @Binding var sets: [GymSet]
+    @EnvironmentObject var userStore: UserStore
+
+    var body: some View {
+        ForEach($sets) { $set in
+            Section {
+                TextField("Exercise, e.g. Squat", text: $set.exercise)
+                HStack {
+                    Text("Weight (kg)")
+                    Spacer()
+                    TextField("0", value: $set.weight, format: .number)
+                        .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.trailing)
+                        .frame(width: 90)
+                }
+                HStack {
+                    Text("Reps")
+                    Spacer()
+                    TextField("optional", value: $set.reps, format: .number)
+                        .keyboardType(.numberPad)
+                        .multilineTextAlignment(.trailing)
+                        .frame(width: 90)
+                }
+                if !userStore.knownExercises.isEmpty && set.exercise.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(userStore.knownExercises.prefix(8), id: \.self) { name in
+                                Button(name) { set.exercise = name }
+                                    .font(.caption)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                                    .buttonStyle(.borderless)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .onDelete { sets.remove(atOffsets: $0) }
+
+        Section {
+            Button {
+                sets.append(GymSet())
+            } label: {
+                Label("Add exercise", systemImage: "plus.circle")
+            }
+        }
+    }
+}
+
 /// Log the exercises from a gym session: name, weight and (optionally) reps for each.
 struct GymWeightEntrySheet: View {
     let workout: HealthWorkout
@@ -169,50 +223,8 @@ struct GymWeightEntrySheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                ForEach($sets) { $set in
-                    Section {
-                        TextField("Exercise, e.g. Squat", text: $set.exercise)
-                        HStack {
-                            Text("Weight (kg)")
-                            Spacer()
-                            TextField("0", value: $set.weight, format: .number)
-                                .keyboardType(.decimalPad)
-                                .multilineTextAlignment(.trailing)
-                                .frame(width: 90)
-                        }
-                        HStack {
-                            Text("Reps")
-                            Spacer()
-                            TextField("optional", value: $set.reps, format: .number)
-                                .keyboardType(.numberPad)
-                                .multilineTextAlignment(.trailing)
-                                .frame(width: 90)
-                        }
-                        if !userStore.knownExercises.isEmpty && set.exercise.isEmpty {
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 8) {
-                                    ForEach(userStore.knownExercises.prefix(8), id: \.self) { name in
-                                        Button(name) { set.exercise = name }
-                                            .font(.caption)
-                                            .padding(.horizontal, 10)
-                                            .padding(.vertical, 5)
-                                            .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
-                                            .buttonStyle(.borderless)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                .onDelete { sets.remove(atOffsets: $0) }
-
-                Section {
-                    Button {
-                        sets.append(GymSet())
-                    } label: {
-                        Label("Add exercise", systemImage: "plus.circle")
-                    }
-                } footer: {
+                GymSetsEditor(sets: $sets)
+                Section {} footer: {
                     Text("Your heaviest weight here feeds the gym chart on Trends, where you can also follow each exercise.")
                 }
             }

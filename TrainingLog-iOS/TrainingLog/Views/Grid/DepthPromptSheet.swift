@@ -56,15 +56,21 @@ struct DepthPromptSheet: View {
     }
 }
 
-// MARK: - Improvements prompt
+// MARK: - After-workout sheet
 
-/// Asked after each new workout: anything to improve next time? Each line becomes a to-do.
-struct ImprovementPromptSheet: View {
+/// One sheet after each new workout: gym exercises (gym), depth (SIT) and anything to
+/// improve next time, showing only the parts that apply.
+struct PostWorkoutSheet: View {
     let workout: HealthWorkout
+    let askGym: Bool
+    let askDepth: Bool
+    let askImprove: Bool
     @EnvironmentObject var todoStore: TodoStore
+    @EnvironmentObject var userStore: UserStore
     @Environment(\.dismiss) private var dismiss
+    @State private var sets: [GymSet] = [GymSet()]
+    @State private var depth: Int? = nil
     @State private var text = ""
-    @FocusState private var focused: Bool
 
     private static let dateFmt: DateFormatter = {
         let f = DateFormatter(); f.dateFormat = "EEE d MMM, h:mm a"; return f
@@ -76,41 +82,67 @@ struct ImprovementPromptSheet: View {
             .filter { !$0.isEmpty }
     }
 
+    private var hasAnything: Bool {
+        !lines.isEmpty || depth != nil || sets.contains { $0.weight > 0 }
+    }
+
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(spacing: 12) {
-                    Image(systemName: workout.type.icon)
-                        .font(.title2)
-                        .foregroundStyle(workout.type.color)
-                        .frame(width: 36)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(workout.type.displayName.capitalized)
-                            .font(.headline)
-                        Text("\(Self.dateFmt.string(from: workout.startDate)) · \(TodoStore.summary(of: workout))")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+            Form {
+                Section {
+                    HStack(spacing: 12) {
+                        Image(systemName: workout.type.icon)
+                            .font(.title2)
+                            .foregroundStyle(workout.type.color)
+                            .frame(width: 36)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(workout.type.displayName.capitalized)
+                                .font(.headline)
+                            Text("\(Self.dateFmt.string(from: workout.startDate)) · \(TodoStore.summary(of: workout))")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
 
-                Text("Anything to improve next time?")
-                    .font(.title3.bold())
+                if askDepth {
+                    Section("How deep was the session?") {
+                        HStack(spacing: 6) {
+                            ForEach(1...10, id: \.self) { i in
+                                let on = (depth ?? 0) >= i
+                                Button { depth = i } label: {
+                                    Text("\(i)")
+                                        .font(.caption.bold())
+                                        .frame(maxWidth: .infinity, minHeight: 30)
+                                        .background(on ? workout.type.color : Color.secondary.opacity(0.15),
+                                                    in: RoundedRectangle(cornerRadius: 6))
+                                        .foregroundStyle(on ? .white : .secondary)
+                                }
+                                .buttonStyle(.borderless)
+                            }
+                        }
+                        .sensoryFeedback(.selection, trigger: depth)
+                    }
+                }
 
-                TextEditor(text: $text)
-                    .focused($focused)
-                    .frame(minHeight: 120)
-                    .padding(10)
-                    .scrollContentBackground(.hidden)
-                    .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+                if askGym {
+                    Section {} header: { Text("Exercises") }
+                    GymSetsEditor(sets: $sets)
+                }
 
-                Text("One improvement per line. Each becomes a to-do in Log.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                Spacer()
+                if askImprove {
+                    Section {
+                        TextField("e.g. Start slower, take a gel at 45 min", text: $text, axis: .vertical)
+                            .lineLimit(3...8)
+                    } header: {
+                        Text("Anything to improve next time?")
+                    } footer: {
+                        Text("One improvement per line. Each becomes a to-do in Log.")
+                    }
+                }
             }
-            .padding(20)
             .navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Nice work")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Skip") {
@@ -119,16 +151,23 @@ struct ImprovementPromptSheet: View {
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(lines.count > 1 ? "Save \(lines.count)" : "Save") {
-                        for line in lines { todoStore.add(line, from: workout) }
-                        todoStore.markAsked(workout.id)
-                        dismiss()
-                    }
-                    .disabled(lines.isEmpty)
+                    Button("Save") { save() }
+                        .disabled(!hasAnything)
                 }
             }
-            .onAppear { focused = true }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
+    }
+
+    private func save() {
+        if askGym, sets.contains(where: { $0.weight > 0 }) {
+            userStore.setGymSets(sets, for: workout.id)
+        }
+        if askDepth, let depth {
+            userStore.setEffort(depth, for: workout.id)
+        }
+        for line in lines { todoStore.add(line, from: workout) }
+        todoStore.markAsked(workout.id)
+        dismiss()
     }
 }

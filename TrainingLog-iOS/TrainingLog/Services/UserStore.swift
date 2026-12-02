@@ -241,6 +241,9 @@ final class UserStore: ObservableObject {
         UserDefaults.standard.set(improvementPromptTypes.map(\.rawValue), forKey: improvementTypesKey)
     }
 
+    /// Re-reads saved values, e.g. after an energy score was logged from a notification.
+    func reloadFromDisk() { load() }
+
     private func load() {
         if let raw = UserDefaults.standard.stringArray(forKey: columnsKey) {
             selectedColumns = raw.compactMap(WorkoutType.init(rawValue:))

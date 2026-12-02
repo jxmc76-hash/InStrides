@@ -22,6 +22,8 @@ struct AreaChartView: View {
     var emptyMessage: String = "No data"
     /// Length of time each point covers.
     var period: Calendar.Component = .month
+    /// Called with a point's date when it's tapped.
+    var onSelectWeek: ((Date) -> Void)? = nil
 
     private var isWeekly: Bool { period == .weekOfYear }
     private var hasCarriedForward: Bool { data.contains(where: \.isCarriedForward) }
@@ -162,6 +164,22 @@ struct AreaChartView: View {
                         periodLabel(for: date)
                     }
                 }
+            }
+        }
+        .chartOverlay { proxy in
+            GeometryReader { geo in
+                Rectangle().fill(.clear).contentShape(Rectangle())
+                    .onTapGesture { location in
+                        guard let onSelectWeek, let plot = proxy.plotFrame else { return }
+                        let x = location.x - geo[plot].origin.x
+                        guard let tapped: Date = proxy.value(atX: x) else { return }
+                        // The nearest point to where you tapped.
+                        if let nearest = data.min(by: {
+                            abs($0.date.timeIntervalSince(tapped)) < abs($1.date.timeIntervalSince(tapped))
+                        }) {
+                            onSelectWeek(nearest.date)
+                        }
+                    }
             }
         }
         .frame(height: 220)

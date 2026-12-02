@@ -8,6 +8,18 @@ struct TrendsView: View {
     @Query private var injuries: [Injury]
     /// Exercise followed in the gym chart; nil = heaviest of any exercise.
     @State private var gymExercise: String? = nil
+    @AppStorage("trendsSection") private var section: TrendsSection = .scores
+    @State private var selectedWeek: WeekItem? = nil
+
+    enum TrendsSection: String, CaseIterable, Identifiable {
+        case scores = "Scores", training = "Training", body = "Body", recovery = "Recovery"
+        var id: String { rawValue }
+    }
+
+    struct WeekItem: Identifiable {
+        let start: Date
+        var id: Date { start }
+    }
 
     var body: some View {
         NavigationStack {
@@ -18,8 +30,23 @@ struct TrendsView: View {
                 .padding(.bottom, 32)
                 .contentWidth(1200)
             }
+            .safeAreaInset(edge: .top) {
+                Picker("Section", selection: $section) {
+                    ForEach(TrendsSection.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(.bar)
+            }
             .navigationTitle("Trends")
             .navigationBarTitleDisplayMode(.inline)
+            .sheet(item: $selectedWeek) { week in
+                WeekDetailSheet(start: week.start, days: daysOfWeek(week.start),
+                                fitness: fitnessAt(weekStart: week.start),
+                                readiness: readinessAverage(week.start))
+                    .environmentObject(userStore)
+            }
         }
     }
 
@@ -30,94 +57,110 @@ struct TrendsView: View {
         let weeks = lastWeeks()
         let (recent, previous) = fortnights()
 
-        InsightCard(summary: coachSummary(recent: recent, previous: previous))
+        if section == .scores {
+            InsightCard(summary: coachSummary(recent: recent, previous: previous))
+                .padding(.horizontal, 16)
+
+            AreaChartView(title: "Fitness Score (out of 100)",
+                          unit: "score",
+                          data: weeklyFitness(weeks: weeks),
+                          color: .appTeal,
+                          insight: fitnessHeadline(),
+                          period: .weekOfYear,
+                          onSelectWeek: { selectedWeek = WeekItem(start: $0) })
             .padding(.horizontal, 16)
 
-        AreaChartView(title: "Fitness Score (out of 100)",
-                      unit: "score",
-                      data: weeklyFitness(weeks: weeks),
-                      color: .appTeal,
-                      insight: fitnessHeadline(),
-                      period: .weekOfYear)
-        .padding(.horizontal, 16)
+            AreaChartView(title: "Weekly Avg Readiness (out of 100)",
+                          unit: "score",
+                          data: weeklyReadiness(weeks: weeks),
+                          color: .green,
+                          insight: readinessHeadline(),
+                          emptyMessage: "No data yet. Readiness needs sleep or an energy score for the day.",
+                          period: .weekOfYear,
+                          onSelectWeek: { selectedWeek = WeekItem(start: $0) })
+            .padding(.horizontal, 16)
+        }
 
-        AreaChartView(title: "Weekly Avg Readiness (out of 100)",
-                      unit: "score",
-                      data: weeklyReadiness(weeks: weeks),
-                      color: .green,
-                      insight: readinessHeadline(),
-                      emptyMessage: "No data yet. Readiness needs sleep or an energy score for the day.",
-                      period: .weekOfYear)
-        .padding(.horizontal, 16)
+        if section == .training {
+            AreaChartView(title: "Weekly Running Distance (km)",
+                          unit: "km",
+                          data: weeklyRunDistance(weeks: weeks),
+                          color: WorkoutType.run.color,
+                          showAverage: false,
+                          insight: runHeadline(recent: recent, previous: previous),
+                          period: .weekOfYear,
+                          onSelectWeek: { selectedWeek = WeekItem(start: $0) })
+            .padding(.horizontal, 16)
 
-        AreaChartView(title: "Weekly Running Distance (km)",
-                      unit: "km",
-                      data: weeklyRunDistance(weeks: weeks),
-                      color: WorkoutType.run.color,
-                      showAverage: false,
-                      insight: runHeadline(recent: recent, previous: previous),
-                      period: .weekOfYear)
-        .padding(.horizontal, 16)
-
-        AreaChartView(title: "Weekly Avg Weight (kg)",
-                      unit: "kg",
-                      data: weeklyAvgWeight(weeks: weeks),
-                      color: .blue,
-                      insight: weightHeadline(recent: recent, previous: previous),
-                      decimals: 1,
-                      period: .weekOfYear)
-        .padding(.horizontal, 16)
-
-        AreaChartView(title: "Weekly VO₂ Max",
-                      unit: "mL/kg/min",
-                      data: weeklyVO2(weeks: weeks),
-                      color: .teal,
-                      insight: vo2Headline(recent: recent, previous: previous),
-                      decimals: 1,
-                      period: .weekOfYear)
-        .padding(.horizontal, 16)
-
-        AreaChartView(title: "Weekly Avg Energy (out of 10)",
-                      unit: "score",
-                      data: weeklyAvgEnergy(weeks: weeks),
-                      color: .appTeal,
-                      insight: energyHeadline(recent: recent, previous: previous),
-                      decimals: 1,
-                      emptyMessage: "No data yet. This fills in once you've logged energy for a full week.",
-                      period: .weekOfYear)
-        .padding(.horizontal, 16)
-
-        AreaChartView(title: "Weekly Avg Sleep (hours)",
-                      unit: "hours",
-                      data: weeklyAvgSleep(weeks: weeks),
-                      color: .indigo,
-                      insight: sleepHeadline(recent: recent, previous: previous),
-                      decimals: 1,
-                      period: .weekOfYear)
-        .padding(.horizontal, 16)
-
-        VStack(alignment: .trailing, spacing: 4) {
-            if !userStore.knownExercises.isEmpty {
-                Menu {
-                    Button("Heaviest of any exercise") { gymExercise = nil }
-                    ForEach(userStore.knownExercises, id: \.self) { name in
-                        Button(name) { gymExercise = name }
+            VStack(alignment: .trailing, spacing: 4) {
+                if !userStore.knownExercises.isEmpty {
+                    Menu {
+                        Button("Heaviest of any exercise") { gymExercise = nil }
+                        ForEach(userStore.knownExercises, id: \.self) { name in
+                            Button(name) { gymExercise = name }
+                        }
+                    } label: {
+                        Label(gymExercise ?? "All exercises", systemImage: "line.3.horizontal.decrease.circle")
+                            .font(.caption.bold())
+                            .foregroundStyle(WorkoutType.gym.color)
                     }
-                } label: {
-                    Label(gymExercise ?? "All exercises", systemImage: "line.3.horizontal.decrease.circle")
-                        .font(.caption.bold())
-                        .foregroundStyle(WorkoutType.gym.color)
                 }
-            }
-            AreaChartView(title: gymExercise.map { "\($0): Heaviest per Week (kg)" } ?? "Heaviest Gym Weight per Week (kg)",
-                          unit: "kg",
-                          data: weeklyGymMax(weeks: weeks),
-                          color: WorkoutType.gym.color,
-                          insight: gymHeadline(recent: recent, previous: previous),
-                          emptyMessage: "No data yet. This fills in as you log exercises after gym sessions.",
-                          period: .weekOfYear)
+                AreaChartView(title: gymExercise.map { "\($0): Heaviest per Week (kg)" } ?? "Heaviest Gym Weight per Week (kg)",
+                              unit: "kg",
+                              data: weeklyGymMax(weeks: weeks),
+                              color: WorkoutType.gym.color,
+                              insight: gymHeadline(recent: recent, previous: previous),
+                              emptyMessage: "No data yet. This fills in as you log exercises after gym sessions.",
+                              period: .weekOfYear,
+                              onSelectWeek: { selectedWeek = WeekItem(start: $0) })
         }
         .padding(.horizontal, 16)
+        }
+
+        if section == .body {
+            AreaChartView(title: "Weekly Avg Weight (kg)",
+                          unit: "kg",
+                          data: weeklyAvgWeight(weeks: weeks),
+                          color: .blue,
+                          insight: weightHeadline(recent: recent, previous: previous),
+                          decimals: 1,
+                          period: .weekOfYear,
+                          onSelectWeek: { selectedWeek = WeekItem(start: $0) })
+            .padding(.horizontal, 16)
+
+            AreaChartView(title: "Weekly VO₂ Max",
+                          unit: "mL/kg/min",
+                          data: weeklyVO2(weeks: weeks),
+                          color: .teal,
+                          insight: vo2Headline(recent: recent, previous: previous),
+                          decimals: 1,
+                          period: .weekOfYear,
+                          onSelectWeek: { selectedWeek = WeekItem(start: $0) })
+            .padding(.horizontal, 16)
+        }
+
+        if section == .recovery {
+            AreaChartView(title: "Weekly Avg Energy (out of 10)",
+                          unit: "score",
+                          data: weeklyAvgEnergy(weeks: weeks),
+                          color: .appTeal,
+                          insight: energyHeadline(recent: recent, previous: previous),
+                          decimals: 1,
+                          emptyMessage: "No data yet. This fills in once you've logged energy for a full week.",
+                          period: .weekOfYear,
+                          onSelectWeek: { selectedWeek = WeekItem(start: $0) })
+            .padding(.horizontal, 16)
+
+            AreaChartView(title: "Weekly Avg Sleep (hours)",
+                          unit: "hours",
+                          data: weeklyAvgSleep(weeks: weeks),
+                          color: .indigo,
+                          insight: sleepHeadline(recent: recent, previous: previous),
+                          decimals: 1,
+                          period: .weekOfYear,
+                          onSelectWeek: { selectedWeek = WeekItem(start: $0) })
+            .padding(.horizontal, 16)
+        }
     }
 
     // MARK: - Headlines (last 14 days compared with the 14 before)
@@ -245,6 +288,23 @@ struct TrendsView: View {
         let pains = injuries.filter { $0.date >= since }.map { "\($0.bodyPart) pain \($0.pain)/10" }
         if !pains.isEmpty { lines.append("Injuries logged recently: " + Set(pains).sorted().joined(separator: ", ")) }
         return lines.joined(separator: "\n")
+    }
+
+    // MARK: - One week's details
+
+    private func daysOfWeek(_ start: Date) -> [DailyHealthData] {
+        let end = Calendar.current.date(byAdding: .day, value: 7, to: start) ?? start
+        return hk.dailyData.filter { $0.date >= start && $0.date < end }.sorted { $0.date < $1.date }
+    }
+
+    private func fitnessAt(weekStart: Date) -> Int? {
+        let end = Calendar.current.date(byAdding: .day, value: 6, to: weekStart) ?? weekStart
+        return TrainingScores.fitness(days: hk.dailyData, weeklyTarget: userStore.weeklySessionTarget,
+                                      asOf: min(end, .now)).total
+    }
+
+    private func readinessAverage(_ weekStart: Date) -> Int? {
+        mean(daysOfWeek(weekStart).compactMap { readinessOn($0.date) }.map(Double.init)).map { Int($0.rounded()) }
     }
 
     // MARK: - Fitness and readiness
@@ -387,5 +447,84 @@ struct TrendsView: View {
         weeks.compactMap { w in
             mean(w.days.compactMap { $0.sleep?.totalMinutes }).map { ChartDataPoint(date: w.start, value: $0 / 60) }
         }.reversed()
+    }
+}
+
+/// Everything about one week, shown when a point on a Trends chart is tapped.
+struct WeekDetailSheet: View {
+    let start: Date
+    let days: [DailyHealthData]
+    let fitness: Int?
+    let readiness: Int?
+    @EnvironmentObject var userStore: UserStore
+    @Environment(\.dismiss) private var dismiss
+
+    private static let rangeFmt: DateFormatter = {
+        let f = DateFormatter(); f.dateFormat = "d MMM"; return f
+    }()
+    private static let dayFmt: DateFormatter = {
+        let f = DateFormatter(); f.dateFormat = "EEE d"; return f
+    }()
+
+    private var title: String {
+        let end = Calendar.current.date(byAdding: .day, value: 6, to: start) ?? start
+        return "\(Self.rangeFmt.string(from: start)) – \(Self.rangeFmt.string(from: end))"
+    }
+
+    private func mean(_ v: [Double]) -> Double? { v.isEmpty ? nil : v.reduce(0, +) / Double(v.count) }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Scores") {
+                    row("Fitness (end of week)", fitness.map { "\($0)" })
+                    row("Average readiness", readiness.map { "\($0)" })
+                }
+                Section("Training") {
+                    let workouts = days.flatMap(\.workouts)
+                    row("Sessions", "\(workouts.count)")
+                    row("Total time", "\(workouts.map(\.durationMinutes).reduce(0, +)) min")
+                    let km = workouts.filter { $0.type == .run }.compactMap(\.distanceKm).reduce(0, +)
+                    if km > 0 { row("Running", String(format: "%.1f km", km)) }
+                    ForEach(days.filter { !$0.workouts.isEmpty }) { day in
+                        ForEach(day.workouts) { w in
+                            HStack {
+                                Image(systemName: w.type.icon).foregroundStyle(w.type.color).frame(width: 22)
+                                Text(Self.dayFmt.string(from: day.date))
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 56, alignment: .leading)
+                                Text(w.type.displayName.capitalized)
+                                Spacer()
+                                Text("\(w.durationMinutes) min" + (w.distanceKm.map { String(format: " · %.1f km", $0) } ?? ""))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .font(.subheadline)
+                        }
+                    }
+                }
+                Section("Body and recovery") {
+                    row("Average energy", mean(days.compactMap { userStore.energy(for: $0.date) }.map(Double.init))
+                        .map { String(format: "%.1f / 10", $0) })
+                    row("Average sleep", mean(days.compactMap { $0.sleep?.totalMinutes })
+                        .map { "\(Int($0) / 60)h \(String(format: "%02d", Int($0) % 60))m" })
+                    row("Average weight", mean(days.compactMap(\.weight)).map { String(format: "%.1f kg", $0) })
+                    row("VO₂ max", days.compactMap(\.vo2Max).max().map { String(format: "%.1f", $0) })
+                }
+            }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func row(_ label: String, _ value: String?) -> some View {
+        HStack {
+            Text(label)
+            Spacer()
+            Text(value ?? "–").foregroundStyle(.secondary).monospacedDigit()
+        }
     }
 }

@@ -13,8 +13,7 @@ struct PlanView: View {
     private var archivedPlans: [TrainingPlan] {
         allPlans.filter(\.isArchived).sorted { ($0.archivedAt ?? .distantPast) > ($1.archivedAt ?? .distantPast) }
     }
-    @State private var planToArchive: TrainingPlan? = nil
-    @State private var showArchiveAlert = false
+    @Environment(UndoCenter.self) private var undoCenter
     @State private var showArchived = false
     @State private var showAddPlan = false
     /// Plans whose sessions are showing; the rest show just their summary. Kept on this device.
@@ -111,8 +110,7 @@ struct PlanView: View {
                     planHeader(plan)
                         .swipeActions(edge: .leading) {
                             Button {
-                                planToArchive = plan
-                                showArchiveAlert = true
+                                withAnimation { archive(plan) }
                             } label: {
                                 Label("Archive", systemImage: "archivebox")
                             }
@@ -144,11 +142,7 @@ struct PlanView: View {
                             }
                             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                 Button(role: .destructive) {
-                                    let ids = CalendarSyncManager.shared.removeEvents(
-                                        for: [session], eventIDs: userStore.calendarEventsBySessionKey)
-                                    userStore.setCalendarEventIDs(ids)
-                                    context.delete(session)
-                                    try? context.save()
+                                    deleteSession(session, from: plan)
                                 } label: {
                                     Label("Delete", systemImage: "trash")
                                 }
@@ -210,27 +204,12 @@ struct PlanView: View {
         }
         .alert("Delete Plan?", isPresented: $showDeleteAlert) {
             Button("Delete", role: .destructive) {
-                if let plan = planToDelete {
-                    let ids = CalendarSyncManager.shared.removeEvents(
-                        for: plan.sessions, eventIDs: userStore.calendarEventsBySessionKey)
-                    userStore.setCalendarEventIDs(ids)
-                    context.delete(plan)
-                    try? context.save()
-                }
+                if let plan = planToDelete { deletePlan(plan) }
                 planToDelete = nil
             }
             Button("Cancel", role: .cancel) { planToDelete = nil }
         } message: {
             Text(planToDelete.map { "\($0.title) and all its sessions will be permanently deleted." } ?? "")
-        }
-        .alert("End & archive plan?", isPresented: $showArchiveAlert) {
-            Button("End & Archive") {
-                if let plan = planToArchive { archive(plan) }
-                planToArchive = nil
-            }
-            Button("Cancel", role: .cancel) { planToArchive = nil }
-        } message: {
-            Text(planToArchive.map { "\($0.title) will end today and move to Archived, and its sessions will come off your calendar. You can restore it at any time." } ?? "")
         }
     }
 
@@ -346,12 +325,9 @@ struct PlanView: View {
                 Label("Export Calendar File", systemImage: "square.and.arrow.up")
             }
             Button {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                    planToArchive = plan
-                    showArchiveAlert = true
-                }
+                withAnimation { archive(plan) }
             } label: {
-                Label("End & Archive Plan…", systemImage: "archivebox")
+                Label("End & Archive Plan", systemImage: "archivebox")
             }
             Button(role: .destructive) {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
@@ -404,9 +380,68 @@ struct PlanView: View {
         let ids = CalendarSyncManager.shared.removeEvents(
             for: plan.sessions, eventIDs: userStore.calendarEventsBySessionKey)
         userStore.setCalendarEventIDs(ids)
+        let originalEnd = plan.endDate
         if plan.endDate > .now { plan.endDate = .now }
         plan.archivedAt = .now
         try? context.save()
+        undoCenter.show("Archived \(plan.title)") {
+            withAnimation {
+                plan.archivedAt = nil
+                plan.endDate = originalEnd
+                try? context.save()
+            }
+        }
+    }
+
+    // MARK: - Deleting with undo
+
+    /// What's needed to put a deleted session back.
+    private struct SessionCopy {
+        let date: Date, type: String, target: String
+        let isComplete: Bool, isSkipped: Bool, linkedWorkoutID: UUID?
+
+        init(_ s: PlanSession) {
+            date = s.date; type = s.type; target = s.target
+            isComplete = s.isComplete; isSkipped = s.isSkipped; linkedWorkoutID = s.linkedWorkoutID
+        }
+
+        func make() -> PlanSession {
+            let s = PlanSession(date: date, type: type, target: target)
+            s.isComplete = isComplete
+            s.isSkipped = isSkipped
+            s.linkedWorkoutID = linkedWorkoutID
+            return s
+        }
+    }
+
+    private func deleteSession(_ session: PlanSession, from plan: TrainingPlan) {
+        let copy = SessionCopy(session)
+        let ids = CalendarSyncManager.shared.removeEvents(
+            for: [session], eventIDs: userStore.calendarEventsBySessionKey)
+        userStore.setCalendarEventIDs(ids)
+        context.delete(session)
+        try? context.save()
+        undoCenter.show("Session deleted") {
+            plan.sessions.append(copy.make())
+            try? context.save()
+        }
+    }
+
+    private func deletePlan(_ plan: TrainingPlan) {
+        let title = plan.title, start = plan.startDate, end = plan.endDate, archivedAt = plan.archivedAt
+        let sessions = plan.sessions.map(SessionCopy.init)
+        let ids = CalendarSyncManager.shared.removeEvents(
+            for: plan.sessions, eventIDs: userStore.calendarEventsBySessionKey)
+        userStore.setCalendarEventIDs(ids)
+        context.delete(plan)
+        try? context.save()
+        undoCenter.show("Deleted \(title)") {
+            let restored = TrainingPlan(title: title, startDate: start, endDate: end)
+            restored.archivedAt = archivedAt
+            context.insert(restored)
+            restored.sessions = sessions.map { $0.make() }
+            try? context.save()
+        }
     }
 
     private func restore(_ plan: TrainingPlan) {

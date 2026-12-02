@@ -2,6 +2,8 @@ import SwiftUI
 import SwiftData
 
 struct GridView: View {
+    /// Grows with the text size so dates don't wrap.
+    @ScaledMetric(relativeTo: .caption) private var dateColumnWidth: CGFloat = 72
     @Environment(HealthKitManager.self) private var hk
     @EnvironmentObject var userStore: UserStore
     @State private var selectedWorkouts: [HealthWorkout]? = nil
@@ -54,7 +56,9 @@ struct GridView: View {
     private var scrollContent: some View {
         ScrollView {
             VStack(spacing: 0) {
+                SyncWarning()
                 ScoreCards()
+                TodayCard()
                 SectionTitle("Activity")
                 LazyVStack(spacing: 0, pinnedViews: .sectionHeaders) {
                     Section {
@@ -96,7 +100,7 @@ struct GridView: View {
     private var headerRow: some View {
         HStack(spacing: 0) {
             Text("Date")
-                .frame(width: 72, alignment: .leading)
+                .frame(width: dateColumnWidth, alignment: .leading)
                 .font(.caption.bold())
                 .foregroundStyle(.secondary)
                 .padding(.leading, 16)
@@ -174,7 +178,7 @@ struct GridView: View {
                             .foregroundStyle(.yellow)
                     }
                 }
-                .frame(width: 72, alignment: .leading)
+                .frame(width: dateColumnWidth, alignment: .leading)
                 .padding(.leading, 12)
                 .padding(.vertical, 6)
                 ForEach(columns) { col in
@@ -247,6 +251,7 @@ struct SelectedWorkoutList: Identifiable {
 }
 
 struct GridRow: View {
+    @ScaledMetric(relativeTo: .caption) private var dateColumnWidth: CGFloat = 72
     let day: DailyHealthData
     let columns: [WorkoutType]
     let onTap: ([HealthWorkout]) -> Void
@@ -260,7 +265,7 @@ struct GridRow: View {
     var body: some View {
         HStack(spacing: 0) {
             Text(isToday ? "Today" : Self.dateFmt.string(from: day.date))
-                .frame(width: 72, alignment: .leading)
+                .frame(width: dateColumnWidth, alignment: .leading)
                 .font(isToday ? .caption.bold() : .caption)
                 .foregroundStyle(isToday ? Color.appTeal : Color.secondary)
                 .padding(.leading, 16)
@@ -511,6 +516,7 @@ struct ScoreCards: View {
     @EnvironmentObject var userStore: UserStore
     @Query private var injuries: [Injury]
     @State private var showing: ScoreKind? = nil
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var fitness: ComposedScore {
         TrainingScores.fitness(days: hk.dailyData, weeklyTarget: userStore.weeklySessionTarget)
@@ -531,7 +537,7 @@ struct ScoreCards: View {
     }
 
     private var readinessCaption: String {
-        readiness.total == nil ? (readiness.missingReason ?? "") : Self.readinessVerdict(readiness.total)
+        readiness.total == nil ? "Tap to log today's energy" : Self.readinessVerdict(readiness.total)
     }
 
     static func readinessVerdict(_ score: Int?) -> String {
@@ -550,7 +556,12 @@ struct ScoreCards: View {
             }
             tile(title: "Readiness", score: readiness.total, caption: readinessCaption,
                  color: Self.readinessColor(readiness.total)) {
-                showing = .readiness
+                if readiness.total == nil {
+                    // Nothing to break down yet: go straight to the thing that fixes it.
+                    NotificationCenter.default.post(name: .openEnergyPicker, object: nil)
+                } else {
+                    showing = .readiness
+                }
             }
         }
         .padding(.horizontal, 16)
@@ -573,7 +584,11 @@ struct ScoreCards: View {
     private func tile(title: String, score: Int?, caption: String, color: Color,
                       action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 12) {
+            // Side by side normally; ring above the words when text is very large.
+            let layout = dynamicTypeSize >= .xxLarge
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                : AnyLayout(HStackLayout(spacing: 12))
+            layout {
                 ZStack {
                     Circle().stroke(color.opacity(0.18), lineWidth: 7)
                     Circle()
@@ -590,17 +605,26 @@ struct ScoreCards: View {
                     Text(title)
                         .font(.subheadline.bold())
                         .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                     Text(caption)
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .lineLimit(2)
+                        .lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
             .frame(maxWidth: .infinity)
             .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
+            .overlay(alignment: .topTrailing) {
+                Image(systemName: "info.circle")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(8)
+            }
         }
         .buttonStyle(.plain)
     }
@@ -667,5 +691,123 @@ private struct ScoreBreakdownSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+}
+
+// MARK: - Sync warning
+
+/// Shown on Overview only when iCloud sync has a problem.
+struct SyncWarning: View {
+    var body: some View {
+        if let problem = SyncMonitor.shared.problem {
+            Label(problem, systemImage: "exclamationmark.icloud.fill")
+                .font(.footnote)
+                .foregroundStyle(.orange)
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+        }
+    }
+}
+
+// MARK: - Today
+
+/// Today at a glance: planned sessions (tick them off), a one-tap energy score and the
+/// latest improvement note.
+struct TodayCard: View {
+    @EnvironmentObject var userStore: UserStore
+    @EnvironmentObject var todoStore: TodoStore
+    @Environment(\.modelContext) private var context
+    @Query private var sessions: [PlanSession]
+
+    private var today: Date { Calendar.current.startOfDay(for: .now) }
+
+    private var todaysSessions: [PlanSession] {
+        sessions
+            .filter { Calendar.current.isDateInToday($0.date) && $0.plan?.isArchived == false && !$0.isSkipped }
+            .sorted { $0.date < $1.date }
+    }
+
+    private var energy: Int? { userStore.energy(for: today) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Today")
+                .font(.subheadline.bold())
+
+            if todaysSessions.isEmpty {
+                Label("No session planned", systemImage: "moon.zzz")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(todaysSessions) { session in
+                    sessionRow(session)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text(energy == nil ? "How's your energy?" : "Energy")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                HStack(spacing: 4) {
+                    ForEach(1...10, id: \.self) { i in
+                        let on = (energy ?? 0) >= i
+                        Button {
+                            withAnimation { userStore.setEnergy(i, for: today) }
+                        } label: {
+                            Text("\(i)")
+                                .font(.caption.bold())
+                                .monospacedDigit()
+                                .frame(maxWidth: .infinity, minHeight: 28)
+                                .background(on ? Color.appTeal : Color.secondary.opacity(0.15),
+                                            in: RoundedRectangle(cornerRadius: 6))
+                                .foregroundStyle(on ? Color.white : Color.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Energy \(i) out of 10")
+                    }
+                }
+                .sensoryFeedback(.selection, trigger: energy)
+            }
+
+            if let note = todoStore.openItems.first {
+                Label(note.text, systemImage: "lightbulb")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .lineLimit(2)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+    }
+
+    private func sessionRow(_ session: PlanSession) -> some View {
+        let type = WorkoutType(rawValue: session.type.uppercased())
+        return HStack(spacing: 10) {
+            Image(systemName: type?.icon ?? "circle")
+                .foregroundStyle(type?.color ?? .secondary)
+                .frame(width: 22)
+            Text(session.target.isEmpty ? (type?.displayName.capitalized ?? session.type) : session.target)
+                .font(.subheadline)
+                .strikethrough(session.isComplete)
+                .foregroundStyle(session.isComplete ? .secondary : .primary)
+                .lineLimit(2)
+            Spacer()
+            Button {
+                withAnimation { session.isComplete.toggle() }
+                try? context.save()
+            } label: {
+                Image(systemName: session.isComplete ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(session.isComplete ? Color.green : Color.secondary)
+            }
+            .buttonStyle(.plain)
+            .sensoryFeedback(.success, trigger: session.isComplete) { _, done in done }
+        }
     }
 }

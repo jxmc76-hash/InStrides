@@ -1,5 +1,7 @@
 import SwiftUI
 import SwiftData
+import CoreData
+import CloudKit
 import UserNotifications
 
 @main
@@ -40,19 +42,50 @@ struct TrainingLogApp: App {
 
 extension Notification.Name {
     static let openEnergyPicker = Notification.Name("openEnergyPicker")
+    /// Energy was logged from a notification button; the open app should reload it.
+    static let energyLoggedExternally = Notification.Name("energyLoggedExternally")
+}
+
+/// Buttons on the energy reminder, so a score can be logged without opening the app.
+enum EnergyNotification {
+    static let category = "ENERGY"
+    static let choices: [(id: String, title: String, score: Int)] = [
+        ("energy-3", "😩 Low (3)", 3),
+        ("energy-6", "🙂 Okay (6)", 6),
+        ("energy-8", "💪 Good (8)", 8),
+    ]
+
+    static func register() {
+        let actions = choices.map { UNNotificationAction(identifier: $0.id, title: $0.title, options: []) }
+        let category = UNNotificationCategory(identifier: category, actions: actions, intentIdentifiers: [])
+        UNUserNotificationCenter.current().setNotificationCategories([category])
+    }
 }
 
 class AppDelegate: NSObject, UIApplicationDelegate, @preconcurrency UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        EnergyNotification.register()
+        SyncMonitor.shared.start()
         return true
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
-        if response.notification.request.identifier == "energy-reminder" {
-            DispatchQueue.main.async {
-                NotificationCenter.default.post(name: .openEnergyPicker, object: nil)
+        guard response.notification.request.identifier == "energy-reminder" else {
+            completionHandler()
+            return
+        }
+        if let choice = EnergyNotification.choices.first(where: { $0.id == response.actionIdentifier }) {
+            // Logged straight from the notification: save it without opening the picker.
+            Task { @MainActor in
+                UserStore().setEnergy(choice.score, for: Calendar.current.startOfDay(for: .now))
+                NotificationCenter.default.post(name: .energyLoggedExternally, object: nil)
+                completionHandler()
             }
+            return
+        }
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .openEnergyPicker, object: nil)
         }
         completionHandler()
     }
@@ -67,8 +100,9 @@ func scheduleEnergyReminder(time: Date) async {
 
     let content = UNMutableNotificationContent()
     content.title = "Training Log"
-    content.body = "How's your energy today? Tap to log it."
+    content.body = "How's your energy today? Press and hold for quick answers, or tap to pick 1–10."
     content.sound = .default
+    content.categoryIdentifier = EnergyNotification.category
     content.userInfo = ["url": "traininglog://energy"]
 
     let cal = Calendar.current
@@ -125,5 +159,67 @@ func scheduleSessionReminders(items: [SessionReminderItem], enabled: Bool, time:
             identifier: "session-reminder-\(idFormatter.string(from: day))",
             content: content, trigger: trigger)
         try? await center.add(request)
+    }
+}
+
+// MARK: - iCloud sync status
+
+/// Watches iCloud sync for plans, injuries and Health copies, so problems are visible
+/// rather than silent (Settings, and a warning on Overview).
+@Observable
+@MainActor
+final class SyncMonitor {
+    static let shared = SyncMonitor()
+
+    private(set) var lastSuccess: Date? = nil
+    private(set) var problem: String? = nil
+    private var started = false
+
+    func start() {
+        guard !started else { return }
+        started = true
+        NotificationCenter.default.addObserver(
+            forName: NSPersistentCloudKitContainer.eventChangedNotification, object: nil, queue: .main
+        ) { note in
+            guard let event = note.userInfo?[NSPersistentCloudKitContainer.eventNotificationUserInfoKey]
+                    as? NSPersistentCloudKitContainer.Event, event.endDate != nil else { return }
+            let succeeded = event.succeeded
+            let message = event.error.map(Self.describe)
+            let end = event.endDate
+            Task { @MainActor in
+                let monitor = SyncMonitor.shared
+                if succeeded {
+                    monitor.lastSuccess = end
+                    monitor.problem = nil
+                } else if let message {
+                    monitor.problem = message
+                }
+            }
+        }
+    }
+
+    /// A plain-English version of a sync error.
+    nonisolated static func describe(_ error: Error) -> String {
+        var detail = error.localizedDescription
+        let ns = error as NSError
+        if ns.domain == NSCocoaErrorDomain, ns.code == 134400 {
+            return "iCloud isn't signed in on this device, so changes aren't syncing. Check Settings → your name → iCloud."
+        }
+        if let ck = error as? CKError {
+            if let first = ck.partialErrorsByItemID?.values.first {
+                detail = first.localizedDescription
+            }
+            switch ck.code {
+            case .notAuthenticated: return "Not signed in to iCloud on this device."
+            case .quotaExceeded: return "Your iCloud storage is full."
+            case .networkUnavailable, .networkFailure: return "No internet connection, so changes are waiting to sync."
+            default: break
+            }
+        }
+        let all = "\(error)"
+        if all.contains("production schema") || detail.contains("schema") {
+            return "iCloud is rejecting a new kind of data. A field needs adding in the CloudKit Console."
+        }
+        return "iCloud sync hit a problem: \(detail)"
     }
 }

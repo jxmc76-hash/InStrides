@@ -8,6 +8,7 @@ struct SettingsSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                syncSection
                 Section("Energy Reminder") {
                     DatePicker("Reminder time",
                                selection: $userStore.reminderTime,
@@ -87,25 +88,32 @@ struct SettingsSheet: View {
         }
     }
 
+    private static let relative: RelativeDateTimeFormatter = {
+        let f = RelativeDateTimeFormatter(); f.unitsStyle = .full; return f
+    }()
+
+    private var syncSection: some View {
+        let monitor = SyncMonitor.shared
+        return Section {
+            if let problem = monitor.problem {
+                Label(problem, systemImage: "exclamationmark.icloud.fill")
+                    .foregroundStyle(.orange)
+            } else if let last = monitor.lastSuccess {
+                Label("Synced \(Self.relative.localizedString(for: last, relativeTo: .now))",
+                      systemImage: "checkmark.icloud.fill")
+                    .foregroundStyle(.green)
+            } else {
+                Label("Waiting for iCloud…", systemImage: "icloud")
+                    .foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("iCloud Sync")
+        } footer: {
+            Text("Plans and injuries sync between your iPhone, iPad and Mac through iCloud.")
+        }
+    }
+
     private func rescheduleReminder() async {
-        let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: ["energy-reminder"])
-
-        let settings = await center.notificationSettings()
-        guard settings.authorizationStatus == .authorized else { return }
-
-        let content = UNMutableNotificationContent()
-        content.title = "Training Log"
-        content.body = "How's your energy today? Tap to log it."
-        content.sound = .default
-
-        let cal = Calendar.current
-        var components = DateComponents()
-        components.hour = cal.component(.hour, from: userStore.reminderTime)
-        components.minute = cal.component(.minute, from: userStore.reminderTime)
-        let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: true)
-
-        let request = UNNotificationRequest(identifier: "energy-reminder", content: content, trigger: trigger)
-        try? await center.add(request)
+        await scheduleEnergyReminder(time: userStore.reminderTime)
     }
 }

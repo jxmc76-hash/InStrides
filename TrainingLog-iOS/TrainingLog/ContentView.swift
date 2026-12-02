@@ -2,26 +2,22 @@ import SwiftUI
 import SwiftData
 import UIKit
 
-enum WorkoutPrompt: Identifiable {
-    case depth(HealthWorkout)
-    case gymWeight(HealthWorkout)
-    case improvement(HealthWorkout)
-
-    var id: String {
-        switch self {
-        case .depth(let w): return "depth-\(w.id)"
-        case .gymWeight(let w): return "gym-\(w.id)"
-        case .improvement(let w): return "improve-\(w.id)"
-        }
-    }
+/// A finished workout waiting for its after-workout questions.
+struct WorkoutPrompt: Identifiable {
+    let workout: HealthWorkout
+    let askGym: Bool
+    let askDepth: Bool
+    let askImprove: Bool
+    var id: UUID { workout.id }
 }
 
 struct ContentView: View {
     @State private var healthKit = HealthKitManager()
+    @State private var undoCenter = UndoCenter()
     @StateObject private var userStore = UserStore()
     @StateObject private var todoStore = TodoStore()
     /// Prompts already shown since the app opened, so a dismissed one isn't shown again straight away.
-    @State private var shownPrompts: Set<String> = []
+    @State private var shownPrompts: Set<UUID> = []
     @State private var workoutPrompt: WorkoutPrompt? = nil
     @State private var showEnergyPicker = false
     @Environment(\.scenePhase) private var scenePhase
@@ -124,6 +120,7 @@ struct ContentView: View {
                 GridView()
                     .environment(healthKit)
                     .environmentObject(userStore)
+                    .environmentObject(todoStore)
             }
             Tab("Log", systemImage: "list.bullet") {
                 LogView()
@@ -189,25 +186,24 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: .openEnergyPicker)) { _ in
             showEnergyPicker = true
         }
+        .onReceive(NotificationCenter.default.publisher(for: .energyLoggedExternally)) { _ in
+            userStore.reloadFromDisk()
+        }
+        .environment(undoCenter)
+        .overlay(alignment: .bottom) {
+            UndoBar(center: undoCenter)
+                .padding(.bottom, 96)
+        }
         .sheet(isPresented: $showEnergyPicker) {
             EnergyPickerSheet(date: Calendar.current.startOfDay(for: .now))
                 .environmentObject(userStore)
                 .environment(healthKit)
         }
         .sheet(item: $workoutPrompt) { prompt in
-            switch prompt {
-            case .depth(let workout):
-                DepthPromptSheet(workout: workout)
-                    .environmentObject(userStore)
-                    .environment(healthKit)
-            case .gymWeight(let workout):
-                GymWeightEntrySheet(workout: workout)
-                    .environmentObject(userStore)
-                    .environment(healthKit)
-            case .improvement(let workout):
-                ImprovementPromptSheet(workout: workout)
-                    .environmentObject(todoStore)
-            }
+            PostWorkoutSheet(workout: prompt.workout, askGym: prompt.askGym,
+                             askDepth: prompt.askDepth, askImprove: prompt.askImprove)
+                .environmentObject(todoStore)
+                .environmentObject(userStore)
         }
     }
 
@@ -219,30 +215,80 @@ struct ContentView: View {
         }
     }
 
+    /// The oldest recent workout that still has questions to answer: gym exercises, SIT
+    /// depth, or anything to improve. Each workout is asked about once, in one sheet.
     private func nextWorkoutPrompt() -> WorkoutPrompt? {
         let cal = Calendar.current
         let today = cal.startOfDay(for: Date())
-        if let todayData = healthKit.dailyData.first(where: { cal.startOfDay(for: $0.date) == today }) {
-            // Gym with no weight logged takes priority
-            if let gym = todayData.workouts(for: .gym).first(where: { userStore.gymWeight(for: $0.id) == nil }),
-               !shownPrompts.contains(WorkoutPrompt.gymWeight(gym).id) {
-                return .gymWeight(gym)
-            }
-            // SIT with no depth score
-            if let sit = todayData.workouts(for: .sit).first(where: { userStore.effort(for: $0.id) == nil }),
-               !shownPrompts.contains(WorkoutPrompt.depth(sit).id) {
-                return .depth(sit)
-            }
-        }
-
-        // Then ask about improvements for each new workout of the last few days, oldest first.
         let recent = max(todoStore.promptsSince, cal.date(byAdding: .day, value: -3, to: today) ?? today)
-        let waiting = healthKit.dailyData
+        return healthKit.dailyData
             .flatMap(\.workouts)
-            .filter { $0.startDate >= recent && !todoStore.askedWorkoutIDs.contains($0.id)
-                      && userStore.improvementPromptTypes.contains($0.type) }
+            .filter { $0.startDate >= recent && !todoStore.askedWorkoutIDs.contains($0.id) && !shownPrompts.contains($0.id) }
             .sorted { $0.startDate < $1.startDate }
-            .first { !shownPrompts.contains(WorkoutPrompt.improvement($0).id) }
-        return waiting.map { .improvement($0) }
+            .lazy
+            .map { w in
+                WorkoutPrompt(workout: w,
+                              askGym: w.type == .gym && userStore.gymWeight(for: w.id) == nil,
+                              askDepth: w.type == .sit && userStore.effort(for: w.id) == nil,
+                              askImprove: userStore.improvementPromptTypes.contains(w.type))
+            }
+            .first { $0.askGym || $0.askDepth || $0.askImprove }
+    }
+}
+
+// MARK: - Undo
+
+/// Shows a short "Deleted · Undo" bar after a delete or archive.
+@Observable
+@MainActor
+final class UndoCenter {
+    private(set) var message: String? = nil
+    private var undoAction: (() -> Void)? = nil
+    private var token = UUID()
+
+    func show(_ message: String, undo: @escaping () -> Void) {
+        let current = UUID()
+        token = current
+        withAnimation { self.message = message }
+        undoAction = undo
+        Task {
+            try? await Task.sleep(for: .seconds(5))
+            if token == current { dismiss() }
+        }
+    }
+
+    func undo() {
+        undoAction?()
+        dismiss()
+    }
+
+    func dismiss() {
+        withAnimation { message = nil }
+        undoAction = nil
+    }
+}
+
+struct UndoBar: View {
+    let center: UndoCenter
+
+    var body: some View {
+        if let message = center.message {
+            HStack(spacing: 16) {
+                Text(message)
+                    .font(.subheadline)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Button("Undo") { center.undo() }
+                    .font(.subheadline.bold())
+                    .foregroundStyle(Color.appTeal)
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+            .background(Color.black.opacity(0.85), in: Capsule())
+            .padding(.horizontal, 20)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+            .sensoryFeedback(.warning, trigger: message)
+        }
     }
 }

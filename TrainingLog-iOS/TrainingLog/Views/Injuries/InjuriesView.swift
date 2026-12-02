@@ -33,8 +33,7 @@ struct InjuriesView: View {
     @Query private var allInjuries: [Injury]
     @State private var addRequest: AddInjuryRequest? = nil
     @State private var editInjury: Injury? = nil
-    @State private var injuryToDelete: Injury? = nil
-    @State private var showDeleteAlert = false
+    @Environment(UndoCenter.self) private var undoCenter
     /// Groups the user has opened or folded by hand.
     @State private var expandedOverride: [String: Bool] = [:]
 
@@ -77,15 +76,16 @@ struct InjuriesView: View {
             .sheet(item: $editInjury) { injury in
                 InjuryEditSheet(injury: injury)
             }
-            .alert("Delete entry?", isPresented: $showDeleteAlert) {
-                Button("Delete", role: .destructive) {
-                    if let i = injuryToDelete {
-                        context.delete(i)
-                        try? context.save()
-                    }
-                }
-                Button("Cancel", role: .cancel) {}
-            }
+        }
+    }
+
+    private func delete(_ injury: Injury) {
+        let date = injury.date, part = injury.bodyPart, pain = injury.pain, notes = injury.notes
+        withAnimation { context.delete(injury) }
+        try? context.save()
+        undoCenter.show("Entry deleted") {
+            context.insert(Injury(date: date, bodyPart: part, pain: pain, notes: notes))
+            try? context.save()
         }
     }
 
@@ -125,8 +125,7 @@ struct InjuriesView: View {
                             .buttonStyle(.plain)
                             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                 Button(role: .destructive) {
-                                    injuryToDelete = injury
-                                    showDeleteAlert = true
+                                    delete(injury)
                                 } label: {
                                     Label("Delete", systemImage: "trash")
                                 }

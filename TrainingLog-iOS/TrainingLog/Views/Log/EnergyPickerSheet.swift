@@ -86,6 +86,7 @@ struct EnergyPickerSheet: View {
                     }
                 }
                 .frame(maxWidth: 360)
+                .sensoryFeedback(.selection, trigger: selected)
 
                 Text(label(for: selected))
                     .font(.headline)
