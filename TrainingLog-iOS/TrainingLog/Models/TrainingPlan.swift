@@ -9,6 +9,8 @@ final class TrainingPlan {
     var title: String = ""
     var startDate: Date = Date()
     var endDate: Date = Date()
+    /// Set when the plan is ended and archived; nil while it's active.
+    var archivedAt: Date? = nil
     // CloudKit requires relationships to be optional, so the stored list is optional
     // and `sessions` is a non-optional wrapper the rest of the app keeps using.
     @Relationship(deleteRule: .cascade, originalName: "sessions", inverse: \PlanSession.plan)
@@ -18,6 +20,8 @@ final class TrainingPlan {
         get { sessionsStorage ?? [] }
         set { sessionsStorage = newValue }
     }
+
+    var isArchived: Bool { archivedAt != nil }
 
     init(title: String, startDate: Date, endDate: Date) {
         self.title = title

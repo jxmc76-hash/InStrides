@@ -107,7 +107,7 @@ struct ContentView: View {
     private var reminderItems: [SessionReminderItem] {
         allSessions
             .sorted { $0.date < $1.date }
-            .filter { $0.plan != nil && !$0.isComplete }
+            .filter { $0.plan != nil && $0.plan?.isArchived == false && !$0.isComplete }
             .map { SessionReminderItem(date: $0.date, type: $0.type, target: $0.target) }
     }
 

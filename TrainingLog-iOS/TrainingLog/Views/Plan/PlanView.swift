@@ -7,7 +7,14 @@ struct PlanView: View {
     @Environment(\.modelContext) private var context
     @EnvironmentObject var userStore: UserStore
     @Query private var allPlans: [TrainingPlan]
-    private var plans: [TrainingPlan] { allPlans.sorted { $0.startDate < $1.startDate } }
+    /// Active plans. Archived ones are listed separately and left out of matching and the calendar.
+    private var plans: [TrainingPlan] { allPlans.filter { !$0.isArchived }.sorted { $0.startDate < $1.startDate } }
+    private var archivedPlans: [TrainingPlan] {
+        allPlans.filter(\.isArchived).sorted { ($0.archivedAt ?? .distantPast) > ($1.archivedAt ?? .distantPast) }
+    }
+    @State private var planToArchive: TrainingPlan? = nil
+    @State private var showArchiveAlert = false
+    @State private var showArchived = false
     @State private var showAddPlan = false
     /// Plans whose sessions are showing; the rest show just their summary. Kept on this device.
     @AppStorage("expandedPlans") private var expandedPlansRaw = ""
@@ -25,7 +32,7 @@ struct PlanView: View {
 
     var body: some View {
         NavigationStack {
-            if plans.isEmpty {
+            if allPlans.isEmpty {
                 emptyState
             } else {
                 planList
@@ -96,6 +103,15 @@ struct PlanView: View {
             ForEach(plans) { plan in
                 Section {
                     planHeader(plan)
+                        .swipeActions(edge: .leading) {
+                            Button {
+                                planToArchive = plan
+                                showArchiveAlert = true
+                            } label: {
+                                Label("Archive", systemImage: "archivebox")
+                            }
+                            .tint(.indigo)
+                        }
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             Button(role: .destructive) {
                                 planToDelete = plan
@@ -129,6 +145,14 @@ struct PlanView: View {
                     }
                 }
             }
+            if plans.isEmpty {
+                Section {
+                    Text("No active plans. Tap + to start one.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            archivedSection
         }
         .navigationTitle("Plan")
         .navigationBarTitleDisplayMode(.inline)
@@ -180,6 +204,15 @@ struct PlanView: View {
             Button("Cancel", role: .cancel) { planToDelete = nil }
         } message: {
             Text(planToDelete.map { "\($0.title) and all its sessions will be permanently deleted." } ?? "")
+        }
+        .alert("End & archive plan?", isPresented: $showArchiveAlert) {
+            Button("End & Archive") {
+                if let plan = planToArchive { archive(plan) }
+                planToArchive = nil
+            }
+            Button("Cancel", role: .cancel) { planToArchive = nil }
+        } message: {
+            Text(planToArchive.map { "\($0.title) will end today and move to Archived, and its sessions will come off your calendar. You can restore it at any time." } ?? "")
         }
     }
 
@@ -289,6 +322,108 @@ struct PlanView: View {
                 textPlan = plan
             } label: {
                 Label("Change by Describing…", systemImage: "sparkles")
+            }
+            ShareLink(item: ICSExporter.fileURL(for: plan)) {
+                Label("Export Calendar File", systemImage: "square.and.arrow.up")
+            }
+            Button {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    planToArchive = plan
+                    showArchiveAlert = true
+                }
+            } label: {
+                Label("End & Archive Plan…", systemImage: "archivebox")
+            }
+            Button(role: .destructive) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    planToDelete = plan
+                    showDeleteAlert = true
+                }
+            } label: {
+                Label("Delete Plan", systemImage: "trash")
+            }
+        }
+    }
+
+    // MARK: - Archiving
+
+    /// Ends the plan today (if it hadn't already ended), archives it and takes its sessions
+    /// off the calendar. Sessions are kept, so restoring brings everything back.
+    private func archive(_ plan: TrainingPlan) {
+        let ids = CalendarSyncManager.shared.removeEvents(
+            for: plan.sessions, eventIDs: userStore.calendarEventsBySessionKey)
+        userStore.setCalendarEventIDs(ids)
+        if plan.endDate > .now { plan.endDate = .now }
+        plan.archivedAt = .now
+        try? context.save()
+    }
+
+    private func restore(_ plan: TrainingPlan) {
+        plan.archivedAt = nil
+        try? context.save()
+    }
+
+    private static let shortDateFmt: DateFormatter = {
+        let f = DateFormatter(); f.dateFormat = "d MMM yy"; return f
+    }()
+
+    @ViewBuilder
+    private var archivedSection: some View {
+        if !archivedPlans.isEmpty {
+            Section {
+                if showArchived {
+                    ForEach(archivedPlans) { plan in
+                        archivedRow(plan)
+                    }
+                }
+            } header: {
+                Button {
+                    withAnimation { showArchived.toggle() }
+                } label: {
+                    HStack {
+                        Image(systemName: showArchived ? "chevron.down" : "chevron.right")
+                            .font(.caption.bold())
+                        Text("Archived (\(archivedPlans.count))")
+                        Spacer()
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func archivedRow(_ plan: TrainingPlan) -> some View {
+        let total = plan.sessions.count
+        let done = plan.sessions.filter(\.isComplete).count
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(plan.title).font(.subheadline.bold())
+            Text("\(Self.shortDateFmt.string(from: plan.startDate)) – \(Self.shortDateFmt.string(from: plan.endDate)) · \(done)/\(total) sessions done")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 2)
+        .swipeActions(edge: .leading) {
+            Button {
+                restore(plan)
+            } label: {
+                Label("Restore", systemImage: "arrow.uturn.backward")
+            }
+            .tint(.appTeal)
+        }
+        .swipeActions(edge: .trailing) {
+            Button(role: .destructive) {
+                planToDelete = plan
+                showDeleteAlert = true
+            } label: {
+                Label("Delete", systemImage: "trash")
+            }
+        }
+        .contextMenu {
+            Button {
+                restore(plan)
+            } label: {
+                Label("Restore Plan", systemImage: "arrow.uturn.backward")
             }
             ShareLink(item: ICSExporter.fileURL(for: plan)) {
                 Label("Export Calendar File", systemImage: "square.and.arrow.up")
