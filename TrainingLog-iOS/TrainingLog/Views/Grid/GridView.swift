@@ -57,8 +57,16 @@ struct GridView: View {
         ScrollView {
             VStack(spacing: 0) {
                 SyncWarning()
-                ScoreCards()
-                TodayCard()
+                // Scores and today in one panel.
+                VStack(alignment: .leading, spacing: 14) {
+                    ScoreCards()
+                    Divider()
+                    TodayCard()
+                }
+                .padding(14)
+                .background(.background.secondary, in: RoundedRectangle(cornerRadius: 16))
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
                 SectionTitle("Activity")
                 LazyVStack(spacing: 0, pinnedViews: .sectionHeaders) {
                     Section {
@@ -121,7 +129,7 @@ struct GridView: View {
         let grouped = groupByWeek(hk.dailyData)
         let cutoff = Calendar.current.date(byAdding: .weekOfYear, value: -collapseThreshold, to: .now) ?? .now
         ForEach(grouped, id: \.week) { group in
-            weekHeader(for: group.days, previous: group.previousDays, collapsed: collapsedWeeks.contains(group.week)) {
+            weekHeader(for: group.days, collapsed: collapsedWeeks.contains(group.week)) {
                 if collapsedWeeks.contains(group.week) {
                     collapsedWeeks.remove(group.week)
                 } else {
@@ -150,7 +158,7 @@ struct GridView: View {
         }
     }
 
-    private func weekHeader(for days: [DailyHealthData], previous: [DailyHealthData]?, collapsed: Bool, onTap: @escaping () -> Void) -> some View {
+    private func weekHeader(for days: [DailyHealthData], collapsed: Bool, onTap: @escaping () -> Void) -> some View {
         let cal = Calendar.current
         let fmt = DateFormatter()
         fmt.dateFormat = "d MMM"
@@ -184,14 +192,10 @@ struct GridView: View {
                 ForEach(columns) { col in
                     let mins = days.reduce(0) { $0 + $1.totalDuration(for: col) }
                     let fg: Color = mins > 0 ? (allFive ? Color.primary : col.color.opacity(0.8)) : Color.secondary.opacity(0.3)
-                    let lastWeek = previous.map { $0.reduce(0) { $0 + $1.totalDuration(for: col) } }
-                    HStack(spacing: 2) {
-                        Text(mins > 0 ? "\(mins)" : "–")
-                            .font(.caption2.bold())
-                            .foregroundStyle(fg)
-                        WeekChangeArrow(minutes: mins, lastWeek: lastWeek)
-                    }
-                    .frame(maxWidth: .infinity)
+                    Text(mins > 0 ? "\(mins)" : "–")
+                        .font(.caption2.bold())
+                        .foregroundStyle(fg)
+                        .frame(maxWidth: .infinity)
                 }
             }
         }
@@ -209,8 +213,6 @@ struct GridView: View {
     private struct WeekGroup {
         let week: Date
         let days: [DailyHealthData]
-        /// The week before, for the up/down arrows. nil when there's no data that far back.
-        let previousDays: [DailyHealthData]?
     }
 
     private func groupByWeek(_ data: [DailyHealthData]) -> [WeekGroup] {
@@ -221,26 +223,7 @@ struct GridView: View {
             groups[start, default: []].append(day)
         }
         return groups.keys.sorted(by: >).map { week in
-            let previousWeek = cal.date(byAdding: .weekOfYear, value: -1, to: week) ?? week
-            return WeekGroup(week: week,
-                             days: groups[week]!.sorted { $0.date > $1.date },
-                             previousDays: groups[previousWeek])
-        }
-    }
-}
-
-/// Small up/down arrow showing whether this week's minutes beat last week's.
-private struct WeekChangeArrow: View {
-    let minutes: Int
-    let lastWeek: Int?
-
-    var body: some View {
-        if let lastWeek, minutes != lastWeek {
-            let up = minutes > lastWeek
-            Image(systemName: up ? "arrowtriangle.up.fill" : "arrowtriangle.down.fill")
-                .font(.system(size: 7))
-                .foregroundStyle(up ? Color.green : Color.red.opacity(0.7))
-                .accessibilityLabel(up ? "Up on last week" : "Down on last week")
+            WeekGroup(week: week, days: groups[week]!.sorted { $0.date > $1.date })
         }
     }
 }
@@ -564,8 +547,6 @@ struct ScoreCards: View {
                 }
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
         .sheet(item: $showing) { kind in
             ScoreBreakdownSheet(
                 title: kind == .fitness ? "Fitness" : "Readiness",
@@ -616,14 +597,11 @@ struct ScoreCards: View {
                 Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
-            .frame(maxWidth: .infinity)
-            .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
+            .contentShape(Rectangle())
             .overlay(alignment: .topTrailing) {
                 Image(systemName: "info.circle")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .padding(8)
             }
         }
         .buttonStyle(.plain)
@@ -781,11 +759,7 @@ struct TodayCard: View {
                     .lineLimit(2)
             }
         }
-        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
     }
 
     private var yesterday: Date { Calendar.current.date(byAdding: .day, value: -1, to: today) ?? today }

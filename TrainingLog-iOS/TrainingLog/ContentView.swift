@@ -100,6 +100,12 @@ struct ContentView: View {
         healthKit.dailyData = days
     }
 
+    private var todaysEnergy: Int? { userStore.energy(for: Calendar.current.startOfDay(for: .now)) }
+
+    private var energyReminderSignature: String {
+        "\(userStore.reminderTime.timeIntervalSince1970)-\(todaysEnergy != nil)-\(Calendar.current.startOfDay(for: .now).timeIntervalSince1970)"
+    }
+
     private var reminderItems: [SessionReminderItem] {
         allSessions
             .sorted { $0.date < $1.date }
@@ -128,6 +134,7 @@ struct ContentView: View {
                     .environmentObject(userStore)
                     .environmentObject(todoStore)
             }
+            .badge(todoStore.openItems.count)
             Tab("Plan", systemImage: "calendar") {
                 PlanView()
                     .environment(healthKit)
@@ -148,8 +155,10 @@ struct ContentView: View {
         .environmentObject(userStore)
         .task {
             await healthKit.requestAuthorization()
-            await scheduleEnergyReminder(time: userStore.reminderTime)
             checkForWorkoutPrompts()
+        }
+        .task(id: energyReminderSignature) {
+            await scheduleEnergyReminder(time: userStore.reminderTime, loggedToday: todaysEnergy != nil)
         }
         .task(id: healthSyncSignature) {
             syncHealthSnapshots()

@@ -45,37 +45,7 @@ struct SettingsSheet: View {
                 }
 
                 Section {
-                    ForEach(WorkoutType.allCases) { type in
-                        Toggle(isOn: Binding(
-                            get: { userStore.improvementPromptTypes.contains(type) },
-                            set: { on in
-                                if on { userStore.improvementPromptTypes.insert(type) }
-                                else { userStore.improvementPromptTypes.remove(type) }
-                                userStore.persist()
-                            })) {
-                            Label(type.displayName.capitalized, systemImage: type.icon)
-                        }
-                    }
-                } header: {
-                    Text("Ask About Improvements After")
-                } footer: {
-                    Text("After these workouts you'll be asked if there's anything to improve next time.")
-                }
-
-                Section {
-                    DatePicker("New sessions at", selection: $userStore.defaultSessionTime,
-                               displayedComponents: .hourAndMinute)
-                        .onChange(of: userStore.defaultSessionTime) { _, _ in userStore.persist() }
-                    Picker("Session length", selection: $userStore.sessionLengthMinutes) {
-                        ForEach([30, 45, 60, 75, 90, 120], id: \.self) { minutes in
-                            Text("\(minutes) min").tag(minutes)
-                        }
-                    }
-                    .onChange(of: userStore.sessionLengthMinutes) { _, _ in userStore.persist() }
-                } header: {
-                    Text("Calendar")
-                } footer: {
-                    Text("The time new plan sessions are set for, and how long each appears in your calendar. Tap the calendar button on the Plan tab to update it.")
+                    NavigationLink("Advanced") { AdvancedSettings().environmentObject(userStore) }
                 }
             }
             .navigationTitle("Settings")
@@ -114,6 +84,52 @@ struct SettingsSheet: View {
     }
 
     private func rescheduleReminder() async {
-        await scheduleEnergyReminder(time: userStore.reminderTime)
+        await scheduleEnergyReminder(time: userStore.reminderTime,
+                                     loggedToday: userStore.energy(for: Calendar.current.startOfDay(for: .now)) != nil)
+    }
+}
+
+/// Settings most people set once: which workouts ask about improvements, and calendar details.
+private struct AdvancedSettings: View {
+    @EnvironmentObject var userStore: UserStore
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(WorkoutType.allCases) { type in
+                    Toggle(isOn: Binding(
+                        get: { userStore.improvementPromptTypes.contains(type) },
+                        set: { on in
+                            if on { userStore.improvementPromptTypes.insert(type) }
+                            else { userStore.improvementPromptTypes.remove(type) }
+                            userStore.persist()
+                        })) {
+                        Label(type.displayName.capitalized, systemImage: type.icon)
+                    }
+                }
+            } header: {
+                Text("Ask About Improvements After")
+            } footer: {
+                Text("After these workouts you'll be asked if there's anything to improve next time.")
+            }
+
+            Section {
+                DatePicker("New sessions at", selection: $userStore.defaultSessionTime,
+                           displayedComponents: .hourAndMinute)
+                    .onChange(of: userStore.defaultSessionTime) { _, _ in userStore.persist() }
+                Picker("Session length", selection: $userStore.sessionLengthMinutes) {
+                    ForEach([30, 45, 60, 75, 90, 120], id: \.self) { minutes in
+                        Text("\(minutes) min").tag(minutes)
+                    }
+                }
+                .onChange(of: userStore.sessionLengthMinutes) { _, _ in userStore.persist() }
+            } header: {
+                Text("Calendar")
+            } footer: {
+                Text("The time new plan sessions are set for, and how long each appears in your calendar. Tap the calendar button on the Plan tab to update it.")
+            }
+        }
+        .navigationTitle("Advanced")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

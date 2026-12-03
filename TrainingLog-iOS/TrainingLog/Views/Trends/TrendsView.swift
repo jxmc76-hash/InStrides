@@ -23,15 +23,23 @@ struct TrendsView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 340), spacing: 20)], spacing: 20) {
-                    charts
+            // One page per section: tap the switcher or swipe sideways.
+            TabView(selection: $section) {
+                ForEach(TrendsSection.allCases) { page in
+                    ScrollView {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 340), spacing: 20)], spacing: 20) {
+                            charts(for: page)
+                        }
+                        .padding(.top, 8)
+                        .padding(.bottom, 32)
+                        .contentWidth(1200)
+                    }
+                    .tag(page)
                 }
-                .padding(.bottom, 32)
-                .contentWidth(1200)
             }
+            .tabViewStyle(.page(indexDisplayMode: .never))
             .safeAreaInset(edge: .top) {
-                Picker("Section", selection: $section) {
+                Picker("Section", selection: $section.animation()) {
                     ForEach(TrendsSection.allCases) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
@@ -53,7 +61,7 @@ struct TrendsView: View {
     // MARK: - Charts
 
     @ViewBuilder
-    private var charts: some View {
+    private func charts(for section: TrendsSection) -> some View {
         let weeks = lastWeeks()
         let (recent, previous) = fortnights()
 
@@ -66,6 +74,7 @@ struct TrendsView: View {
                           data: weeklyFitness(weeks: weeks),
                           color: .appTeal,
                           insight: fitnessHeadline(),
+                          stat: fitnessStat(),
                           period: .weekOfYear,
                           onSelectWeek: { selectedWeek = WeekItem(start: $0) })
             .padding(.horizontal, 16)
@@ -73,8 +82,9 @@ struct TrendsView: View {
             AreaChartView(title: "Weekly Avg Readiness (out of 100)",
                           unit: "score",
                           data: weeklyReadiness(weeks: weeks),
-                          color: .green,
+                          color: .appTeal,
                           insight: readinessHeadline(),
+                          stat: readinessStat(),
                           emptyMessage: "No data yet. Readiness needs sleep or an energy score for the day.",
                           period: .weekOfYear,
                           onSelectWeek: { selectedWeek = WeekItem(start: $0) })
@@ -88,6 +98,7 @@ struct TrendsView: View {
                           color: WorkoutType.run.color,
                           showAverage: false,
                           insight: runHeadline(recent: recent, previous: previous),
+                          stat: runStat(recent: recent, previous: previous),
                           period: .weekOfYear,
                           onSelectWeek: { selectedWeek = WeekItem(start: $0) })
             .padding(.horizontal, 16)
@@ -110,6 +121,7 @@ struct TrendsView: View {
                               data: weeklyGymMax(weeks: weeks),
                               color: WorkoutType.gym.color,
                               insight: gymHeadline(recent: recent, previous: previous),
+                              stat: gymStat(recent: recent, previous: previous),
                               emptyMessage: "No data yet. This fills in as you log exercises after gym sessions.",
                               period: .weekOfYear,
                               onSelectWeek: { selectedWeek = WeekItem(start: $0) })
@@ -121,8 +133,9 @@ struct TrendsView: View {
             AreaChartView(title: "Weekly Avg Weight (kg)",
                           unit: "kg",
                           data: weeklyAvgWeight(weeks: weeks),
-                          color: .blue,
+                          color: .appTeal,
                           insight: weightHeadline(recent: recent, previous: previous),
+                          stat: averageStat(recent, previous, { $0.weight }, format: "%.1f", unit: " kg", minChange: 0.2),
                           decimals: 1,
                           period: .weekOfYear,
                           onSelectWeek: { selectedWeek = WeekItem(start: $0) })
@@ -131,8 +144,9 @@ struct TrendsView: View {
             AreaChartView(title: "Weekly VO₂ Max",
                           unit: "mL/kg/min",
                           data: weeklyVO2(weeks: weeks),
-                          color: .teal,
+                          color: .appTeal,
                           insight: vo2Headline(recent: recent, previous: previous),
+                          stat: vo2Stat(recent: recent, previous: previous),
                           decimals: 1,
                           period: .weekOfYear,
                           onSelectWeek: { selectedWeek = WeekItem(start: $0) })
@@ -145,6 +159,7 @@ struct TrendsView: View {
                           data: weeklyAvgEnergy(weeks: weeks),
                           color: .appTeal,
                           insight: energyHeadline(recent: recent, previous: previous),
+                          stat: averageStat(recent, previous, { d in userStore.energy(for: d.date).map(Double.init) }, format: "%.1f", unit: "", minChange: 0.3),
                           decimals: 1,
                           emptyMessage: "No data yet. This fills in once you've logged energy for a full week.",
                           period: .weekOfYear,
@@ -154,8 +169,9 @@ struct TrendsView: View {
             AreaChartView(title: "Weekly Avg Sleep (hours)",
                           unit: "hours",
                           data: weeklyAvgSleep(weeks: weeks),
-                          color: .indigo,
+                          color: .appTeal,
                           insight: sleepHeadline(recent: recent, previous: previous),
+                          stat: sleepStat(recent: recent, previous: previous),
                           decimals: 1,
                           period: .weekOfYear,
                           onSelectWeek: { selectedWeek = WeekItem(start: $0) })
@@ -258,6 +274,74 @@ struct TrendsView: View {
         return diff > 0
             ? "Getting stronger: top weight \(current), up \(Self.kg(diff))."
             : "Top weight \(current), down \(Self.kg(-diff)) on the fortnight before."
+    }
+
+    // MARK: - Big numbers
+
+    /// "▲ 3" / "▼ 0.6 kg", or "steady" when the change is too small to matter.
+    private static func change(_ diff: Double, format: String, unit: String, minChange: Double) -> String? {
+        guard abs(diff) >= minChange else { return "steady" }
+        return (diff > 0 ? "▲ " : "▼ ") + String(format: format, abs(diff)) + unit
+    }
+
+    /// Average over the last two weeks, with the change on the two weeks before.
+    private func averageStat(_ recent: [DailyHealthData], _ previous: [DailyHealthData],
+                             _ value: (DailyHealthData) -> Double?, format: String, unit: String,
+                             minChange: Double) -> ChartStat? {
+        guard let now = mean(recent.compactMap(value)) else { return nil }
+        let text = String(format: format, now) + unit
+        guard let before = mean(previous.compactMap(value)) else { return ChartStat(value: text) }
+        return ChartStat(value: text, change: Self.change(now - before, format: format, unit: unit, minChange: minChange))
+    }
+
+    private func fitnessStat() -> ChartStat? {
+        let target = userStore.weeklySessionTarget
+        guard let now = TrainingScores.fitness(days: hk.dailyData, weeklyTarget: target).total else { return nil }
+        let then = TrainingScores.fitness(days: hk.dailyData, weeklyTarget: target,
+                                          asOf: Calendar.current.date(byAdding: .day, value: -14, to: .now) ?? .now).total
+        return ChartStat(value: "\(now)", change: then.flatMap { Self.change(Double(now - $0), format: "%.0f", unit: "", minChange: 2) })
+    }
+
+    private func readinessStat() -> ChartStat? {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: .now)
+        func avg(_ range: ClosedRange<Int>) -> Double? {
+            mean(range.compactMap { cal.date(byAdding: .day, value: -$0, to: today) }
+                .compactMap(readinessOn).map(Double.init))
+        }
+        guard let now = avg(0...13) else { return nil }
+        return ChartStat(value: String(format: "%.0f", now),
+                         change: avg(14...27).flatMap { Self.change(now - $0, format: "%.0f", unit: "", minChange: 3) })
+    }
+
+    private func runStat(recent: [DailyHealthData], previous: [DailyHealthData]) -> ChartStat? {
+        let km: ([DailyHealthData]) -> Double = { $0.flatMap { $0.workouts(for: .run) }.compactMap(\.distanceKm).reduce(0, +) }
+        let now = km(recent), before = km(previous)
+        guard now > 0 || before > 0 else { return nil }
+        let pct = before > 0 ? (now - before) / before * 100 : 0
+        return ChartStat(value: String(format: "%.0f km", now),
+                         change: before > 0 ? Self.change(pct, format: "%.0f", unit: "%", minChange: 5) : nil)
+    }
+
+    private func gymStat(recent: [DailyHealthData], previous: [DailyHealthData]) -> ChartStat? {
+        let top: ([DailyHealthData]) -> Double? = { $0.flatMap { $0.workouts(for: .gym) }.compactMap(gymTop).max() }
+        guard let now = top(recent) else { return nil }
+        return ChartStat(value: Self.kg(now),
+                         change: top(previous).flatMap { Self.change(now - $0, format: "%.1f", unit: " kg", minChange: 0.5) })
+    }
+
+    private func vo2Stat(recent: [DailyHealthData], previous: [DailyHealthData]) -> ChartStat? {
+        guard let now = recent.compactMap(\.vo2Max).first else { return nil }
+        return ChartStat(value: String(format: "%.1f", now),
+                         change: previous.compactMap(\.vo2Max).first.flatMap { Self.change(now - $0, format: "%.1f", unit: "", minChange: 0.3) })
+    }
+
+    private func sleepStat(recent: [DailyHealthData], previous: [DailyHealthData]) -> ChartStat? {
+        guard let now = mean(recent.compactMap { $0.sleep?.totalMinutes }) else { return nil }
+        let text = "\(Int(now) / 60)h \(String(format: "%02d", Int(now) % 60))m"
+        return ChartStat(value: text,
+                         change: mean(previous.compactMap { $0.sleep?.totalMinutes }).flatMap {
+                             Self.change(now - $0, format: "%.0f", unit: " min", minChange: 10) })
     }
 
     // MARK: - Coach's summary

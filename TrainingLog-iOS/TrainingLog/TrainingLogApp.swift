@@ -71,7 +71,7 @@ class AppDelegate: NSObject, UIApplicationDelegate, @preconcurrency UNUserNotifi
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
-        guard response.notification.request.identifier == "energy-reminder" else {
+        guard response.notification.request.identifier.hasPrefix("energy-reminder") else {
             completionHandler()
             return
         }
@@ -91,28 +91,44 @@ class AppDelegate: NSObject, UIApplicationDelegate, @preconcurrency UNUserNotifi
     }
 }
 
-func scheduleEnergyReminder(time: Date) async {
+/// Schedules the morning energy reminder for the next 12 days, one notification per day,
+/// leaving out today if energy is already logged. (A single repeating notification can't
+/// skip a day.) Rescheduled each time the app opens or today's energy is logged.
+func scheduleEnergyReminder(time: Date, loggedToday: Bool) async {
     let center = UNUserNotificationCenter.current()
     let granted = (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
     guard granted else { return }
 
-    center.removePendingNotificationRequests(withIdentifiers: ["energy-reminder"])
-
-    let content = UNMutableNotificationContent()
-    content.title = "Training Log"
-    content.body = "How's your energy today? Press and hold for quick answers, or tap to pick 1–10."
-    content.sound = .default
-    content.categoryIdentifier = EnergyNotification.category
-    content.userInfo = ["url": "traininglog://energy"]
+    let pending = await center.pendingNotificationRequests()
+    center.removePendingNotificationRequests(
+        withIdentifiers: pending.map(\.identifier).filter { $0.hasPrefix("energy-reminder") })
 
     let cal = Calendar.current
-    var components = DateComponents()
-    components.hour = cal.component(.hour, from: time)
-    components.minute = cal.component(.minute, from: time)
-    let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: true)
+    let hour = cal.component(.hour, from: time)
+    let minute = cal.component(.minute, from: time)
+    let idFormatter = DateFormatter()
+    idFormatter.dateFormat = "yyyy-MM-dd"
+    let today = cal.startOfDay(for: .now)
 
-    let request = UNNotificationRequest(identifier: "energy-reminder", content: content, trigger: trigger)
-    try? await center.add(request)
+    for offset in 0..<12 {
+        guard let day = cal.date(byAdding: .day, value: offset, to: today),
+              let fire = cal.date(bySettingHour: hour, minute: minute, second: 0, of: day),
+              fire > Date(), !(offset == 0 && loggedToday) else { continue }
+
+        let content = UNMutableNotificationContent()
+        content.title = "Training Log"
+        content.body = "How's your energy today? Press and hold for quick answers, or tap to pick 1–10."
+        content.sound = .default
+        content.categoryIdentifier = EnergyNotification.category
+        content.userInfo = ["url": "traininglog://energy"]
+
+        let comps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: fire)
+        let request = UNNotificationRequest(
+            identifier: "energy-reminder-\(idFormatter.string(from: day))",
+            content: content,
+            trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false))
+        try? await center.add(request)
+    }
 }
 
 struct SessionReminderItem: Sendable {
@@ -140,7 +156,7 @@ func scheduleSessionReminders(items: [SessionReminderItem], enabled: Bool, time:
     idFormatter.dateFormat = "yyyy-MM-dd"
 
     let byDay = Dictionary(grouping: items) { cal.startOfDay(for: $0.date) }
-    // iOS allows 64 pending notifications; keep room for the energy reminder.
+    // iOS allows 64 pending notifications; keep room for 12 energy reminders.
     for day in byDay.keys.sorted().prefix(50) {
         guard let fireDate = cal.date(bySettingHour: hour, minute: minute, second: 0, of: day),
               fireDate > Date() else { continue }

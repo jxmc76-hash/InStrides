@@ -1,6 +1,12 @@
 import SwiftUI
 import Charts
 
+/// The big number at the top of a chart: the last two weeks, and the change on the two before.
+struct ChartStat {
+    let value: String
+    var change: String? = nil
+}
+
 struct ChartDataPoint: Identifiable {
     let id = UUID()
     let date: Date
@@ -18,6 +24,7 @@ struct AreaChartView: View {
     let color: Color
     var showAverage: Bool = true
     var insight: String? = nil
+    var stat: ChartStat? = nil
     var decimals: Int = 0
     var emptyMessage: String = "No data"
     /// Length of time each point covers.
@@ -49,12 +56,25 @@ struct AreaChartView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
                 .font(.subheadline.weight(.medium))
-                .foregroundStyle(.primary)
+                .foregroundStyle(.secondary)
+
+            if let stat {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(stat.value)
+                        .font(.title.bold())
+                        .monospacedDigit()
+                    if let change = stat.change {
+                        Text(change)
+                            .font(.subheadline.bold())
+                            .foregroundStyle(color)
+                    }
+                }
+            }
 
             if let insight {
                 Text(insight)
-                    .font(.headline)
-                    .foregroundStyle(.primary)
+                    .font(stat == nil ? .headline : .caption)
+                    .foregroundStyle(stat == nil ? .primary : .secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
