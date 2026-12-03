@@ -246,9 +246,9 @@ struct DayLogCard: View {
                         .foregroundStyle(.secondary)
                     switch userStore.ateHealthily(on: day.date) {
                     case true?:
-                        Text("🥗 Healthy").font(.caption.bold()).foregroundStyle(.green)
+                        Label("Healthy", systemImage: UserStore.healthyIcon).font(.caption.bold()).foregroundStyle(.green)
                     case false?:
-                        Text("🍔 Not great").font(.caption.bold()).foregroundStyle(.orange)
+                        Label("Not great", systemImage: UserStore.unhealthyIcon).font(.caption.bold()).foregroundStyle(.orange)
                     case nil:
                         Text("Tap to log").font(.caption).foregroundStyle(.tertiary)
                     }
@@ -545,7 +545,9 @@ struct EatingStreakBanner: View {
         let best = userStore.bestHealthyEatingStreak
         let month = userStore.healthyDaysLast30
         HStack(spacing: 14) {
-            Text("🥗").font(.largeTitle)
+            Image(systemName: UserStore.healthyIcon)
+                .font(.largeTitle)
+                .foregroundStyle(.green)
             VStack(alignment: .leading, spacing: 3) {
                 Text(streak == 0 ? "No healthy-eating streak yet" : "\(streak)-day healthy-eating streak")
                     .font(.headline)

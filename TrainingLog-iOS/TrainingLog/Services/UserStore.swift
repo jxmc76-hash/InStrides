@@ -202,6 +202,10 @@ final class UserStore: ObservableObject {
     func energy(for date: Date) -> Int? { energyByDate[key(date)] }
     func ateHealthily(on date: Date) -> Bool? { healthyEatingByDate[key(date)] }
 
+    /// Icons for healthy and less healthy days (SF Symbols).
+    static let healthyIcon = "carrot.fill"
+    static let unhealthyIcon = "birthday.cake.fill"
+
     func setAteHealthily(_ value: Bool?, on date: Date) {
         healthyEatingByDate[key(date)] = value
         save()

@@ -795,7 +795,8 @@ struct TodayCard: View {
     private var eatingRow: some View {
         if let ate = userStore.ateHealthily(on: yesterday) {
             HStack(spacing: 8) {
-                Text(ate ? "🥗" : "🍔")
+                Image(systemName: ate ? UserStore.healthyIcon : UserStore.unhealthyIcon)
+                    .foregroundStyle(ate ? Color.green : Color.orange)
                 Text(ate ? "Ate well yesterday" : "Not the healthiest yesterday")
                     .font(.subheadline)
                 if userStore.healthyEatingStreak > 1 {
@@ -816,18 +817,18 @@ struct TodayCard: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 HStack(spacing: 10) {
-                    eatingButton("🥗 Yes", value: true, tint: .green)
-                    eatingButton("🍔 No", value: false, tint: .orange)
+                    eatingButton("Yes", icon: UserStore.healthyIcon, value: true, tint: .green)
+                    eatingButton("No", icon: UserStore.unhealthyIcon, value: false, tint: .orange)
                 }
             }
         }
     }
 
-    private func eatingButton(_ title: String, value: Bool, tint: Color) -> some View {
+    private func eatingButton(_ title: String, icon: String, value: Bool, tint: Color) -> some View {
         Button {
             withAnimation { userStore.setAteHealthily(value, on: yesterday) }
         } label: {
-            Text(title)
+            Label(title, systemImage: icon)
                 .font(.subheadline.bold())
                 .frame(maxWidth: .infinity, minHeight: 36)
                 .background(tint.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
