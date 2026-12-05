@@ -57,11 +57,12 @@ struct GridView: View {
         ScrollView {
             VStack(spacing: 0) {
                 SyncWarning()
-                ScoreCards()
-                .padding(14)
-                .background(.background.secondary, in: RoundedRectangle(cornerRadius: 16))
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
+                HeroHeader()
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                WeekStats()
+                    .padding(.horizontal, 16)
+                    .padding(.top, 12)
                 SectionTitle("Activity")
                 LazyVStack(spacing: 0, pinnedViews: .sectionHeaders) {
                     Section {
@@ -529,11 +530,11 @@ struct ScoreCards: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            tile(title: "Fitness", score: fitness.total, caption: fitnessCaption, color: .appTeal) {
+            tile(title: "Fitness", score: fitness.total, caption: fitnessCaption, color: .white) {
                 showing = .fitness
             }
             tile(title: "Readiness", score: readiness.total, caption: readinessCaption,
-                 color: Self.readinessColor(readiness.total)) {
+                 color: Self.readinessHeroColor(readiness.total)) {
                 if readiness.total == nil {
                     // Nothing to break down yet: go straight to the thing that fixes it.
                     NotificationCenter.default.post(name: .openEnergyPicker, object: nil)
@@ -557,6 +558,12 @@ struct ScoreCards: View {
         return score >= 75 ? .green : score >= 55 ? .orange : .red
     }
 
+    /// Readiness ring colours that stand out on the teal header.
+    static func readinessHeroColor(_ score: Int?) -> Color {
+        guard let score else { return .white.opacity(0.4) }
+        return score >= 75 ? Color(hex: "#B8F5A6") : score >= 55 ? Color(hex: "#FFD27A") : Color(hex: "#FF9E9E")
+    }
+
     private func tile(title: String, score: Int?, caption: String, color: Color,
                       action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -566,26 +573,28 @@ struct ScoreCards: View {
                 : AnyLayout(HStackLayout(spacing: 12))
             layout {
                 ZStack {
-                    Circle().stroke(color.opacity(0.18), lineWidth: 7)
+                    Circle().stroke(Color.white.opacity(0.25), lineWidth: 8)
                     Circle()
                         .trim(from: 0, to: Double(score ?? 0) / 100)
-                        .stroke(color, style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                        .stroke(color, style: StrokeStyle(lineWidth: 8, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                     Text(score.map(String.init) ?? "–")
-                        .font(.title3.bold())
+                        .font(.title2.bold())
                         .monospacedDigit()
+                        .foregroundStyle(.white)
                 }
-                .frame(width: 56, height: 56)
+                .frame(width: 66, height: 66)
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title)
                         .font(.subheadline.bold())
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(.white)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
+                        .padding(.trailing, 14)
                     Text(caption)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.white.opacity(0.85))
                         .lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -596,7 +605,7 @@ struct ScoreCards: View {
             .overlay(alignment: .topTrailing) {
                 Image(systemName: "info.circle")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.white.opacity(0.7))
             }
         }
         .buttonStyle(.plain)
@@ -682,5 +691,109 @@ struct SyncWarning: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
         }
+    }
+}
+
+// MARK: - Hero header
+
+/// Teal header at the top of Overview: greeting, date and the two score rings.
+struct HeroHeader: View {
+    private var greeting: String {
+        switch Calendar.current.component(.hour, from: .now) {
+        case 5..<12: return "Good morning"
+        case 12..<17: return "Good afternoon"
+        default: return "Good evening"
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(greeting)
+                    .font(.title2.bold())
+                    .foregroundStyle(.white)
+                Text(Date.now, format: .dateTime.weekday(.wide).day().month(.wide))
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.8))
+            }
+            ScoreCards()
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            LinearGradient(colors: [Color.appTeal, Color(hex: "#077A74")],
+                           startPoint: .topLeading, endPoint: .bottomTrailing),
+            in: RoundedRectangle(cornerRadius: 22))
+    }
+}
+
+// MARK: - This week
+
+/// Four small cards: training minutes, km run, sessions against the target, and the
+/// healthy-eating streak.
+struct WeekStats: View {
+    @Environment(HealthKitManager.self) private var hk
+    @EnvironmentObject var userStore: UserStore
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var thisWeek: [DailyHealthData] {
+        let start = Calendar.current.dateInterval(of: .weekOfYear, for: .now)?.start ?? .now
+        return hk.dailyData.filter { $0.date >= start }
+    }
+
+    var body: some View {
+        let workouts = thisWeek.flatMap(\.workouts)
+        let minutes = workouts.map(\.durationMinutes).reduce(0, +)
+        let km = workouts.filter { $0.type == .run }.compactMap(\.distanceKm).reduce(0, +)
+        let target = userStore.weeklySessionTarget
+        let streak = userStore.healthyEatingStreak
+
+        VStack(alignment: .leading, spacing: 8) {
+            Text("This week")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.leading, 4)
+            // One row of four; two rows of two with very large text.
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8),
+                                     count: dynamicTypeSize >= .xLarge ? 2 : 4), spacing: 8) {
+                card(icon: "clock.fill", tint: .appTeal, value: "\(minutes)", unit: "min", label: "Training")
+                card(icon: "figure.run", tint: WorkoutType.run.color, value: String(format: km >= 10 ? "%.0f" : "%.1f", km), unit: "km", label: "Running")
+                card(icon: "checkmark.circle.fill", tint: .indigo, value: "\(workouts.count)", unit: "/ \(target)", label: "Sessions",
+                     progress: Double(workouts.count) / Double(max(1, target)))
+                card(icon: UserStore.healthyIcon, tint: .green, value: "\(streak)", unit: streak == 1 ? "day" : "days", label: "Eating")
+            }
+        }
+    }
+
+    private func card(icon: String, tint: Color, value: String, unit: String, label: String,
+                      progress: Double? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Image(systemName: icon)
+                .font(.caption.bold())
+                .foregroundStyle(tint)
+                .frame(width: 24, height: 24)
+                .background(tint.opacity(0.15), in: Circle())
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                Text(value)
+                    .font(.title3.bold())
+                    .monospacedDigit()
+                Text(unit)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            Text(label)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            if let progress {
+                ProgressView(value: min(progress, 1))
+                    .tint(tint)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
     }
 }
