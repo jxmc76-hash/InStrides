@@ -544,6 +544,7 @@ struct EatingStreakBanner: View {
         let streak = userStore.healthyEatingStreak
         let best = userStore.bestHealthyEatingStreak
         let month = userStore.healthyDaysLast30
+        VStack(alignment: .leading, spacing: 12) {
         HStack(spacing: 14) {
             Image(systemName: UserStore.healthyIcon)
                 .font(.largeTitle)
@@ -552,14 +553,44 @@ struct EatingStreakBanner: View {
                 Text(streak == 0 ? "No healthy-eating streak yet" : "\(streak)-day healthy-eating streak")
                     .font(.headline)
                 Text(month.answered == 0
-                     ? "Answer each morning on Overview, or tap Eating on any day below."
+                     ? "Answer here each morning, or tap Eating on any day below."
                      : "Best: \(best) \(best == 1 ? "day" : "days") · healthy on \(month.healthy) of \(month.answered) logged \(month.answered == 1 ? "day" : "days") this month")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
         }
+            if userStore.ateHealthily(on: yesterday) == nil {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Did you eat healthily yesterday?")
+                        .font(.subheadline)
+                    HStack(spacing: 10) {
+                        answer("Yes", icon: UserStore.healthyIcon, value: true, tint: .green)
+                        answer("No", icon: UserStore.unhealthyIcon, value: false, tint: .orange)
+                    }
+                }
+            }
+        }
         .padding(14)
         .background(Color.green.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private var yesterday: Date {
+        let cal = Calendar.current
+        return cal.date(byAdding: .day, value: -1, to: cal.startOfDay(for: .now)) ?? .now
+    }
+
+    private func answer(_ title: String, icon: String, value: Bool, tint: Color) -> some View {
+        Button {
+            withAnimation { userStore.setAteHealthily(value, on: yesterday) }
+        } label: {
+            Label(title, systemImage: icon)
+                .font(.subheadline.bold())
+                .frame(maxWidth: .infinity, minHeight: 36)
+                .background(tint.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
+                .foregroundStyle(tint)
+        }
+        .buttonStyle(.plain)
+        .sensoryFeedback(.success, trigger: userStore.ateHealthily(on: yesterday))
     }
 }

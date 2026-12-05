@@ -8,7 +8,6 @@ struct TrendsView: View {
     @Query private var injuries: [Injury]
     /// Exercise followed in the gym chart; nil = heaviest of any exercise.
     @State private var gymExercise: String? = nil
-    @AppStorage("trendsSection") private var section: TrendsSection = .scores
     @State private var selectedWeek: WeekItem? = nil
 
     enum TrendsSection: String, CaseIterable, Identifiable {
@@ -23,29 +22,16 @@ struct TrendsView: View {
 
     var body: some View {
         NavigationStack {
-            // One page per section: tap the switcher or swipe sideways.
-            TabView(selection: $section) {
-                ForEach(TrendsSection.allCases) { page in
-                    ScrollView {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 340), spacing: 20)], spacing: 20) {
-                            charts(for: page)
-                        }
-                        .padding(.top, 8)
-                        .padding(.bottom, 32)
-                        .contentWidth(1200)
+            // Every chart on one page, grouped: scores, training, body, recovery.
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 340), spacing: 20)], spacing: 20) {
+                    ForEach(TrendsSection.allCases) { group in
+                        charts(for: group)
                     }
-                    .tag(page)
                 }
-            }
-            .tabViewStyle(.page(indexDisplayMode: .never))
-            .safeAreaInset(edge: .top) {
-                Picker("Section", selection: $section.animation()) {
-                    ForEach(TrendsSection.allCases) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-                .background(.bar)
+                .padding(.top, 8)
+                .padding(.bottom, 32)
+                .contentWidth(1200)
             }
             .navigationTitle("Trends")
             .navigationBarTitleDisplayMode(.inline)
@@ -66,9 +52,6 @@ struct TrendsView: View {
         let (recent, previous) = fortnights()
 
         if section == .scores {
-            InsightCard(summary: coachSummary(recent: recent, previous: previous))
-                .padding(.horizontal, 16)
-
             AreaChartView(title: "Fitness Score (out of 100)",
                           unit: "score",
                           data: weeklyFitness(weeks: weeks),
@@ -342,36 +325,6 @@ struct TrendsView: View {
         return ChartStat(value: text,
                          change: mean(previous.compactMap { $0.sleep?.totalMinutes }).flatMap {
                              Self.change(now - $0, format: "%.0f", unit: " min", minChange: 10) })
-    }
-
-    // MARK: - Coach's summary
-
-    /// Plain-text facts for the coaching tips: the score breakdowns and the two-week headlines.
-    private func coachSummary(recent: [DailyHealthData], previous: [DailyHealthData]) -> String {
-        guard !hk.dailyData.isEmpty else { return "" }
-        let fitness = TrainingScores.fitness(days: hk.dailyData, weeklyTarget: userStore.weeklySessionTarget)
-        let readiness = TrainingScores.readiness(days: hk.dailyData, energy: { userStore.energy(for: $0) },
-                                                 injuries: injuries)
-        var lines: [String] = ["Weekly sessions target: \(userStore.weeklySessionTarget)"]
-        if let f = fitness.total {
-            lines.append("Fitness score \(f)/100: " + fitness.parts.map { "\($0.name) \(Int($0.points))/\(Int($0.maxPoints)) (\($0.detail))" }.joined(separator: "; "))
-        }
-        if let r = readiness.total {
-            lines.append("Readiness today \(r)/100: " + readiness.parts.map { "\($0.name): \($0.detail)" }.joined(separator: "; "))
-        }
-        let cal = Calendar.current
-        let sessions = recent.flatMap(\.workouts)
-        let byType = Dictionary(grouping: sessions, by: \.type).map { "\($0.value.count) \($0.key.displayName.lowercased())" }
-        lines.append("Last 2 weeks: \(sessions.count) sessions (\(byType.joined(separator: ", ")))")
-        lines.append(runHeadline(recent: recent, previous: previous))
-        lines.append(weightHeadline(recent: recent, previous: previous))
-        lines.append(vo2Headline(recent: recent, previous: previous))
-        lines.append(energyHeadline(recent: recent, previous: previous))
-        lines.append(sleepHeadline(recent: recent, previous: previous))
-        let since = cal.date(byAdding: .day, value: -14, to: .now) ?? .now
-        let pains = injuries.filter { $0.date >= since }.map { "\($0.bodyPart) pain \($0.pain)/10" }
-        if !pains.isEmpty { lines.append("Injuries logged recently: " + Set(pains).sorted().joined(separator: ", ")) }
-        return lines.joined(separator: "\n")
     }
 
     // MARK: - One week's details
