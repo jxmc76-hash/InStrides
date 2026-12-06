@@ -32,7 +32,23 @@ struct AreaChartView: View {
     /// Called with a point's date when it's tapped.
     var onSelectWeek: ((Date) -> Void)? = nil
 
+    @ObservedObject private var themeStore = ThemeStore.shared
+
     private var isWeekly: Bool { period == .weekOfYear }
+
+    /// Themes inside the chart's dates, each as a shaded band clipped to the chart.
+    private var themeBands: [(theme: TrainingTheme, from: Date, to: Date)] {
+        let cal = Calendar.current
+        guard let lo = data.map(\.date).min(), let hi = data.map(\.date).max() else { return [] }
+        let hiEnd = cal.date(byAdding: period, value: 1, to: hi) ?? hi
+        return themeStore.themes(from: lo, to: hiEnd).compactMap { t in
+            let s = cal.dateInterval(of: period, for: t.start)?.start ?? t.start
+            let e = cal.dateInterval(of: period, for: t.lastDay)?.start ?? t.lastDay
+            let from = max(s, lo), to = min(e, hi)
+            guard from <= to else { return nil }
+            return (t, from, to)
+        }
+    }
     private var hasCarriedForward: Bool { data.contains(where: \.isCarriedForward) }
 
     private var average: Double {
@@ -95,6 +111,18 @@ struct AreaChartView: View {
                         chart
                     }
 
+                    let bands = themeBands
+                    if !bands.isEmpty {
+                        HStack(spacing: 10) {
+                            ForEach(bands, id: \.theme.id) { b in
+                                HStack(spacing: 4) {
+                                    RoundedRectangle(cornerRadius: 2).fill(b.theme.color.opacity(0.35)).frame(width: 10, height: 8)
+                                    Text(b.theme.label).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                            }
+                        }
+                    }
+
                     if hasCarriedForward {
                         HStack(spacing: 6) {
                             Circle().strokeBorder(color, lineWidth: 1.5).frame(width: 8, height: 8)
@@ -113,6 +141,18 @@ struct AreaChartView: View {
 
     private var chart: some View {
         Chart {
+            // Theme bands behind the line. A single point gets a narrow band around it.
+            ForEach(themeBands, id: \.theme.id) { b in
+                if b.from == b.to {
+                    RuleMark(x: .value("Period", b.from))
+                        .foregroundStyle(b.theme.color.opacity(0.15))
+                        .lineStyle(StrokeStyle(lineWidth: 24))
+                } else {
+                    RectangleMark(xStart: .value("Start", b.from), xEnd: .value("End", b.to))
+                        .foregroundStyle(b.theme.color.opacity(0.12))
+                }
+            }
+
             ForEach(data) { point in
                 LineMark(
                     x: .value("Period", point.date),

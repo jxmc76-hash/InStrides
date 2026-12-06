@@ -175,6 +175,7 @@ struct DayLogCard: View {
     let onTapEnergy: () -> Void
     let onTapWorkout: ([HealthWorkout]) -> Void
     @EnvironmentObject var userStore: UserStore
+    @ObservedObject private var themeStore = ThemeStore.shared
 
     private static let dateFmt: DateFormatter = {
         let f = DateFormatter(); f.dateFormat = "EEE d MMM"; return f
@@ -186,7 +187,16 @@ struct DayLogCard: View {
             HStack {
                 Text(Self.dateFmt.string(from: day.date))
                     .font(.subheadline.bold())
-                Spacer()
+                ForEach(themeStore.themes(on: day.date)) { t in
+                    Text(t.label)
+                        .font(.caption2.bold())
+                        .foregroundStyle(t.color)
+                        .lineLimit(1)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(t.color.opacity(0.15), in: Capsule())
+                }
+                Spacer(minLength: 4)
                 if let sleep = day.sleep {
                     Label(formatSleep(sleep.totalMinutes), systemImage: "moon.fill")
                         .font(.caption)

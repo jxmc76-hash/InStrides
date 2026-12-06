@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 @MainActor
 final class UserStore: ObservableObject {
@@ -500,5 +501,136 @@ final class TodoStore: ObservableObject {
     private static func decode(_ data: Data?) -> [TodoItem] {
         guard let data else { return [] }
         return (try? JSONDecoder().decode([TodoItem].self, from: data)) ?? []
+    }
+}
+
+// MARK: - Themes
+
+/// A name given to a stretch of days, e.g. "Marathon build" or "Knee rehab". Shown beside
+/// each day in it.
+struct TrainingTheme: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var name: String
+    var emoji: String = ""
+    var colorHex: String = TrainingTheme.palette[0]
+    var start: Date
+    /// Nil while it's ongoing.
+    var end: Date? = nil
+    var createdAt = Date()
+    var updatedAt = Date()
+    /// Kept (rather than removed) so a deletion syncs to other devices instead of coming back.
+    var isDeleted = false
+
+    static let palette = ["#0BB5AC", "#E8593A", "#E8A23A", "#7C4DCA", "#2BB5C8", "#E85A8C", "#5BAD6F", "#6B7A8F"]
+
+    var color: Color { Color(hex: colorHex) }
+    var label: String { emoji.isEmpty ? name : "\(emoji) \(name)" }
+
+    /// The last day it covers: its end, or today while it's ongoing.
+    var lastDay: Date {
+        let cal = Calendar.current
+        return cal.startOfDay(for: end ?? max(Date(), start))
+    }
+
+    func contains(_ date: Date) -> Bool {
+        let cal = Calendar.current
+        let d = cal.startOfDay(for: date)
+        return d >= cal.startOfDay(for: start) && d <= lastDay
+    }
+
+    func overlaps(from: Date, to: Date) -> Bool {
+        let cal = Calendar.current
+        return cal.startOfDay(for: start) <= to && lastDay >= cal.startOfDay(for: from)
+    }
+
+    /// "3 Nov – 15 Dec", or "3 Nov – now".
+    var dateRange: String {
+        let f = Date.FormatStyle.dateTime.day().month(.abbreviated)
+        let sameYear = Calendar.current.isDate(start, equalTo: lastDay, toGranularity: .year)
+        let s = sameYear ? start.formatted(f) : start.formatted(f.year())
+        guard let end else { return "\(s) – now" }
+        return "\(s) – \(sameYear ? end.formatted(f) : end.formatted(f.year()))"
+    }
+}
+
+/// Themes, synced across devices through iCloud key-value storage like the to-dos.
+@MainActor
+final class ThemeStore: ObservableObject {
+    static let shared = ThemeStore()
+
+    @Published private(set) var all: [TrainingTheme] = []
+
+    private let key = "trainingThemes"
+    private let cloud = NSUbiquitousKeyValueStore.default
+    private let defaults = UserDefaults.standard
+
+    /// Newest first, deleted ones left out.
+    var themes: [TrainingTheme] {
+        all.filter { !$0.isDeleted }.sorted { $0.start > $1.start }
+    }
+
+    func themes(on date: Date) -> [TrainingTheme] {
+        themes.filter { $0.contains(date) }
+    }
+
+    func themes(from: Date, to: Date) -> [TrainingTheme] {
+        themes.filter { $0.overlaps(from: from, to: to) }
+    }
+
+    private init() {
+        all = Self.decode(defaults.data(forKey: key))
+        NotificationCenter.default.addObserver(
+            forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification,
+            object: cloud, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.mergeFromCloud() }
+        }
+        mergeFromCloud()
+    }
+
+    func save(_ theme: TrainingTheme) {
+        var t = theme
+        t.name = t.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        t.updatedAt = Date()
+        if let i = all.firstIndex(where: { $0.id == t.id }) { all[i] = t } else { all.append(t) }
+        persist()
+    }
+
+    func delete(_ theme: TrainingTheme) {
+        var t = theme
+        t.isDeleted = true
+        save(t)
+    }
+
+    func restore(_ theme: TrainingTheme) {
+        var t = theme
+        t.isDeleted = false
+        save(t)
+    }
+
+    private func persist() {
+        let data = try? JSONEncoder().encode(all)
+        defaults.set(data, forKey: key)
+        cloud.set(data, forKey: key)
+        cloud.synchronize()
+    }
+
+    /// Keeps the most recently edited version of each theme from this device and iCloud.
+    private func mergeFromCloud() {
+        let remote = Self.decode(cloud.data(forKey: key))
+        var byID = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        for r in remote {
+            if let local = byID[r.id], local.updatedAt >= r.updatedAt { continue }
+            byID[r.id] = r
+        }
+        let merged = byID.values.sorted { $0.createdAt < $1.createdAt }
+        let changed = merged != all
+        all = merged
+        if changed || merged != remote { persist() }
+    }
+
+    private static func decode(_ data: Data?) -> [TrainingTheme] {
+        guard let data else { return [] }
+        return (try? JSONDecoder().decode([TrainingTheme].self, from: data)) ?? []
     }
 }

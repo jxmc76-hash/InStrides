@@ -11,6 +11,8 @@ struct GridView: View {
     @State private var showSettings = false
     @State private var collapsedWeeks: Set<Date> = []
     @State private var collapseInitialised = false
+    @State private var editingTheme: TrainingTheme? = nil
+    @ObservedObject private var themeStore = ThemeStore.shared
 
     private let collapseThreshold = 12 // weeks
 
@@ -44,6 +46,9 @@ struct GridView: View {
                         get: { userStore.selectedColumns },
                         set: { userStore.selectedColumns = $0 }
                     ))
+                }
+                .sheet(item: $editingTheme) { theme in
+                    ThemeEditSheet(theme: theme)
                 }
                 .sheet(item: detailSheetBinding) { item in
                     WorkoutDetailSheet(workouts: item.workouts)
@@ -137,7 +142,13 @@ struct GridView: View {
             }
             if !collapsedWeeks.contains(group.week) {
                 ForEach(group.days) { day in
-                    GridRow(day: day, columns: columns) { workouts in
+                    ForEach(themesStarting(atTopRow: day)) { theme in
+                        themeLabel(theme)
+                    }
+                    GridRow(day: day, columns: columns,
+                            themes: themeStore.themes(on: day.date),
+                            onStartTheme: { editingTheme = TrainingTheme(name: "", start: day.date) },
+                            onEditTheme: { editingTheme = $0 }) { workouts in
                         selectedWorkouts = workouts
                     }
                 }
@@ -155,6 +166,35 @@ struct GridView: View {
                 collapsedWeeks.insert(group.week)
             }
         }
+    }
+
+    /// Themes whose newest day in the grid is this one, so their name sits above the block
+    /// of days they cover (the grid runs newest first).
+    private func themesStarting(atTopRow day: DailyHealthData) -> [TrainingTheme] {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: .now)
+        return themeStore.themes.filter { cal.isDate(min($0.lastDay, today), inSameDayAs: day.date) }
+    }
+
+    private func themeLabel(_ theme: TrainingTheme) -> some View {
+        Button { editingTheme = theme } label: {
+            HStack(spacing: 6) {
+                Text(theme.label)
+                    .font(.caption2.bold())
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(theme.color, in: Capsule())
+                Text(theme.dateRange)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                Spacer()
+            }
+            .padding(.leading, 12)
+            .padding(.top, 6)
+            .padding(.bottom, 2)
+        }
+        .buttonStyle(.plain)
     }
 
     private func weekHeader(for days: [DailyHealthData], collapsed: Bool, onTap: @escaping () -> Void) -> some View {
@@ -183,6 +223,11 @@ struct GridView: View {
                         Image(systemName: "star.fill")
                             .font(.system(size: 11))
                             .foregroundStyle(.yellow)
+                    }
+                    if collapsed, let first = sorted.first, let last = sorted.last {
+                        ForEach(themeStore.themes(from: first.date, to: last.date)) { t in
+                            Circle().fill(t.color).frame(width: 6, height: 6)
+                        }
                     }
                 }
                 .frame(width: dateColumnWidth, alignment: .leading)
@@ -236,6 +281,9 @@ struct GridRow: View {
     @ScaledMetric(relativeTo: .caption) private var dateColumnWidth: CGFloat = 72
     let day: DailyHealthData
     let columns: [WorkoutType]
+    var themes: [TrainingTheme] = []
+    var onStartTheme: () -> Void = {}
+    var onEditTheme: (TrainingTheme) -> Void = { _ in }
     let onTap: ([HealthWorkout]) -> Void
 
     private static let dateFmt: DateFormatter = {
@@ -278,6 +326,24 @@ struct GridRow: View {
         .padding(.vertical, 5)
         .padding(.trailing, 8)
         .background(isToday ? Color.appTeal.opacity(0.08) : Color.clear)
+        // A coloured stripe down the left edge for each theme the day is in.
+        .overlay(alignment: .leading) {
+            HStack(spacing: 2) {
+                ForEach(themes) { t in
+                    Rectangle().fill(t.color).frame(width: 3)
+                }
+            }
+            .padding(.leading, 4)
+        }
+        .contentShape(Rectangle())
+        .contextMenu {
+            Button { onStartTheme() } label: {
+                Label("Start a theme on \(Self.dateFmt.string(from: day.date))", systemImage: "tag")
+            }
+            ForEach(themes) { t in
+                Button { onEditTheme(t) } label: { Label("Edit \(t.name)", systemImage: "pencil") }
+            }
+        }
     }
 }
 
@@ -1009,6 +1075,17 @@ struct QuarterlyView: View {
                 Text(q.isCurrent ? "so far" : q.months)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+                let qEnd = Calendar.current.date(byAdding: DateComponents(month: 3, day: -1), to: q.start) ?? q.start
+                let qThemes = ThemeStore.shared.themes(from: q.start, to: qEnd)
+                if !qThemes.isEmpty {
+                    HStack(spacing: 3) {
+                        ForEach(qThemes.prefix(4)) { t in
+                            Circle().fill(t.color).frame(width: 6, height: 6)
+                        }
+                    }
+                    .padding(.top, 2)
+                    .accessibilityLabel(qThemes.map(\.name).joined(separator: ", "))
+                }
             }
             .frame(width: labelWidth, alignment: .leading)
             .padding(.leading, 16)
