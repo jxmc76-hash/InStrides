@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import Charts
 
 struct GridView: View {
     /// Grows with the text size so dates don't wrap.
@@ -63,6 +64,9 @@ struct GridView: View {
                 WeekStats()
                     .padding(.horizontal, 16)
                     .padding(.top, 12)
+                QuarterLinkRow()
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
                 SectionTitle("Activity")
                 LazyVStack(spacing: 0, pinnedViews: .sectionHeaders) {
                     Section {
@@ -795,5 +799,245 @@ struct WeekStats: View {
         .padding(10)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
+    }
+}
+
+// MARK: - Quarters
+
+/// Totals for one calendar quarter.
+struct QuarterSummary: Identifiable {
+    let start: Date
+    let workouts: [HealthWorkout]
+    var id: Date { start }
+
+    var sessions: Int { workouts.count }
+    var minutes: Int { workouts.map(\.durationMinutes).reduce(0, +) }
+    var activeDays: Set<Date> { Set(workouts.map { Calendar.current.startOfDay(for: $0.startDate) }) }
+
+    func workouts(for type: WorkoutType) -> [HealthWorkout] { workouts.filter { $0.type == type } }
+    func km(for type: WorkoutType) -> Double { workouts(for: type).compactMap(\.distanceKm).reduce(0, +) }
+
+    var isCurrent: Bool { Calendar.current.dateInterval(of: .quarter, for: .now)?.start == start }
+
+    /// "Q4 2026"
+    var title: String {
+        let cal = Calendar.current
+        let q = (cal.component(.month, from: start) - 1) / 3 + 1
+        return "Q\(q) \(cal.component(.year, from: start).formatted(.number.grouping(.never)))"
+    }
+
+    /// "Oct–Dec"
+    var months: String {
+        let end = Calendar.current.date(byAdding: .month, value: 2, to: start) ?? start
+        return "\(start.formatted(.dateTime.month(.abbreviated)))–\(end.formatted(.dateTime.month(.abbreviated)))"
+    }
+
+    /// Newest quarter first, from the first quarter with any workouts.
+    static func all(from days: [DailyHealthData]) -> [QuarterSummary] {
+        let cal = Calendar.current
+        var byQuarter: [Date: [HealthWorkout]] = [:]
+        for w in days.flatMap(\.workouts) {
+            guard let start = cal.dateInterval(of: .quarter, for: w.startDate)?.start else { continue }
+            byQuarter[start, default: []].append(w)
+        }
+        guard let first = byQuarter.keys.min(),
+              var q = cal.dateInterval(of: .quarter, for: .now)?.start else { return [] }
+        var result: [QuarterSummary] = []
+        while q >= first {
+            result.append(QuarterSummary(start: q, workouts: byQuarter[q] ?? []))
+            guard let prev = cal.date(byAdding: .month, value: -3, to: q) else { break }
+            q = prev
+        }
+        return result
+    }
+}
+
+/// The row under "This week" that opens the quarterly totals.
+struct QuarterLinkRow: View {
+    @Environment(HealthKitManager.self) private var hk
+
+    var body: some View {
+        let current = QuarterSummary.all(from: hk.dailyData).first
+        NavigationLink {
+            QuarterlyView()
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "calendar")
+                    .font(.caption.bold())
+                    .foregroundStyle(Color.appTeal)
+                    .frame(width: 24, height: 24)
+                    .background(Color.appTeal.opacity(0.15), in: Circle())
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("By quarter")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    if let current {
+                        Text("\(current.title) so far: \(current.sessions) sessions, \(hoursText(current.minutes))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption.bold())
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(10)
+            .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// "12 h" or "45 min".
+func hoursText(_ minutes: Int) -> String {
+    minutes >= 60 ? "\(Int((Double(minutes) / 60).rounded())) h" : "\(minutes) min"
+}
+
+/// Totals for each quarter, newest first: a chart of hours, then a card per quarter
+/// with each activity's sessions, time and distance.
+struct QuarterlyView: View {
+    @Environment(HealthKitManager.self) private var hk
+
+    var body: some View {
+        let quarters = QuarterSummary.all(from: hk.dailyData)
+        ScrollView {
+            VStack(spacing: 14) {
+                if quarters.isEmpty {
+                    ContentUnavailableView("No workouts yet", systemImage: "calendar",
+                                           description: Text("Quarterly totals appear once Health has workouts."))
+                        .padding(.top, 60)
+                } else {
+                    hoursChart(Array(quarters.prefix(8).reversed()))
+                    ForEach(Array(quarters.enumerated()), id: \.element.id) { index, quarter in
+                        QuarterCard(quarter: quarter,
+                                    previous: index + 1 < quarters.count ? quarters[index + 1] : nil)
+                    }
+                }
+            }
+            .padding(16)
+            .contentWidth(820)
+        }
+        .navigationTitle("By quarter")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// Hours per quarter for the last two years, stacked by activity, oldest on the left.
+    private func hoursChart(_ quarters: [QuarterSummary]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Hours per quarter")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.secondary)
+            Chart {
+                ForEach(quarters) { q in
+                    ForEach(WorkoutType.allCases) { type in
+                        let mins = q.workouts(for: type).map(\.durationMinutes).reduce(0, +)
+                        if mins > 0 {
+                            BarMark(x: .value("Quarter", q.title),
+                                    y: .value("Hours", Double(mins) / 60))
+                            .foregroundStyle(type.color)
+                            .opacity(q.isCurrent ? 0.6 : 1)
+                        }
+                    }
+                }
+            }
+            .chartXAxis {
+                AxisMarks { value in
+                    AxisValueLabel {
+                        if let t = value.as(String.self) {
+                            Text(t.replacingOccurrences(of: " 20", with: " \u{2019}")).font(.caption2)
+                        }
+                    }
+                }
+            }
+            .frame(height: 180)
+            HStack(spacing: 12) {
+                ForEach(WorkoutType.allCases.filter { t in quarters.contains { !$0.workouts(for: t).isEmpty } }) { t in
+                    HStack(spacing: 4) {
+                        Circle().fill(t.color).frame(width: 7, height: 7)
+                        Text(t.displayName.capitalized).font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+private struct QuarterCard: View {
+    let quarter: QuarterSummary
+    let previous: QuarterSummary?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(quarter.title).font(.headline)
+                Text(quarter.isCurrent ? "\(quarter.months) · so far" : quarter.months)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if let change { change }
+            }
+
+            HStack(spacing: 0) {
+                total(value: "\(quarter.sessions)", label: "Sessions")
+                total(value: hoursText(quarter.minutes), label: "Time")
+                total(value: "\(quarter.activeDays.count)", label: "Active days")
+            }
+
+            let types = WorkoutType.allCases.filter { !quarter.workouts(for: $0).isEmpty }
+            if !types.isEmpty {
+                Divider()
+                VStack(spacing: 8) {
+                    ForEach(types) { type in
+                        activityRow(type)
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    /// Time against the quarter before. Left off for the quarter still under way.
+    private var change: Text? {
+        guard !quarter.isCurrent, let previous, previous.minutes > 0 else { return nil }
+        let pct = Int(((Double(quarter.minutes) / Double(previous.minutes) - 1) * 100).rounded())
+        guard pct != 0 else { return Text("Same time as \(previous.title)").font(.caption).foregroundStyle(.secondary) }
+        return Text("\(pct > 0 ? "▲" : "▼") \(abs(pct))% time")
+            .font(.caption.bold())
+            .foregroundStyle(pct > 0 ? Color.green : Color.orange)
+    }
+
+    private func total(value: String, label: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(value).font(.title3.bold()).monospacedDigit()
+            Text(label).font(.caption2).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func activityRow(_ type: WorkoutType) -> some View {
+        let ws = quarter.workouts(for: type)
+        let km = quarter.km(for: type)
+        return HStack(spacing: 10) {
+            Image(systemName: type.icon)
+                .font(.caption.bold())
+                .foregroundStyle(type.color)
+                .frame(width: 24)
+            Text(type.displayName.capitalized).font(.subheadline)
+            Spacer()
+            Group {
+                Text("\(ws.count)×")
+                Text(hoursText(ws.map(\.durationMinutes).reduce(0, +)))
+                    .frame(minWidth: 48, alignment: .trailing)
+                Text(km > 0 ? String(format: km >= 100 ? "%.0f km" : "%.1f km", km) : "")
+                    .frame(minWidth: 62, alignment: .trailing)
+            }
+            .font(.subheadline)
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
+        }
     }
 }
