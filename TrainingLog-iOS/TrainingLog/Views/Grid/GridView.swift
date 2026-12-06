@@ -1,6 +1,5 @@
 import SwiftUI
 import SwiftData
-import Charts
 
 struct GridView: View {
     /// Grows with the text size so dates don't wrap.
@@ -894,150 +893,156 @@ func hoursText(_ minutes: Int) -> String {
     minutes >= 60 ? "\(Int((Double(minutes) / 60).rounded())) h" : "\(minutes) min"
 }
 
-/// Totals for each quarter, newest first: a chart of hours, then a card per quarter
-/// with each activity's sessions, time and distance.
+/// Quarterly totals laid out like the daily grid: a row per quarter, newest first, and a
+/// column per activity. Cells get darker the bigger the number is for that activity, so
+/// reading down a column compares quarters.
 struct QuarterlyView: View {
     @Environment(HealthKitManager.self) private var hk
+    @EnvironmentObject var userStore: UserStore
+    @ScaledMetric(relativeTo: .caption) private var labelWidth: CGFloat = 64
+    @State private var measure: Measure = .hours
+
+    enum Measure: String, CaseIterable, Identifiable {
+        case hours = "Hours", sessions = "Sessions", km = "km"
+        var id: String { rawValue }
+    }
+
+    private var columns: [WorkoutType] { userStore.selectedColumns }
 
     var body: some View {
         let quarters = QuarterSummary.all(from: hk.dailyData)
         ScrollView {
-            VStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 12) {
+                Picker("Show", selection: $measure) {
+                    ForEach(Measure.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 16)
+
                 if quarters.isEmpty {
                     ContentUnavailableView("No workouts yet", systemImage: "calendar",
                                            description: Text("Quarterly totals appear once Health has workouts."))
                         .padding(.top, 60)
                 } else {
-                    hoursChart(Array(quarters.prefix(8).reversed()))
-                    ForEach(Array(quarters.enumerated()), id: \.element.id) { index, quarter in
-                        QuarterCard(quarter: quarter,
-                                    previous: index + 1 < quarters.count ? quarters[index + 1] : nil)
+                    VStack(spacing: 0) {
+                        header
+                        ForEach(quarters) { q in
+                            row(q, maxima: maxima(quarters))
+                        }
                     }
+                    Text(footnote)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 16)
                 }
             }
-            .padding(16)
+            .padding(.vertical, 12)
             .contentWidth(820)
         }
         .navigationTitle("By quarter")
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    /// Hours per quarter for the last two years, stacked by activity, oldest on the left.
-    private func hoursChart(_ quarters: [QuarterSummary]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Hours per quarter")
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.secondary)
-            Chart {
-                ForEach(quarters) { q in
-                    ForEach(WorkoutType.allCases) { type in
-                        let mins = q.workouts(for: type).map(\.durationMinutes).reduce(0, +)
-                        if mins > 0 {
-                            BarMark(x: .value("Quarter", q.title),
-                                    y: .value("Hours", Double(mins) / 60))
-                            .foregroundStyle(type.color)
-                            .opacity(q.isCurrent ? 0.6 : 1)
-                        }
-                    }
-                }
-            }
-            .chartXAxis {
-                AxisMarks { value in
-                    AxisValueLabel {
-                        if let t = value.as(String.self) {
-                            Text(t.replacingOccurrences(of: " 20", with: " \u{2019}")).font(.caption2)
-                        }
-                    }
-                }
-            }
-            .frame(height: 180)
-            HStack(spacing: 12) {
-                ForEach(WorkoutType.allCases.filter { t in quarters.contains { !$0.workouts(for: t).isEmpty } }) { t in
-                    HStack(spacing: 4) {
-                        Circle().fill(t.color).frame(width: 7, height: 7)
-                        Text(t.displayName.capitalized).font(.caption2).foregroundStyle(.secondary)
-                    }
-                }
-            }
+    private var footnote: String {
+        switch measure {
+        case .hours: "Hours of each activity. Darker means more for that activity."
+        case .sessions: "Number of sessions. Darker means more for that activity."
+        case .km: "Distance in km, for activities that record it."
         }
-        .padding(14)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 16))
-    }
-}
-
-private struct QuarterCard: View {
-    let quarter: QuarterSummary
-    let previous: QuarterSummary?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(quarter.title).font(.headline)
-                Text(quarter.isCurrent ? "\(quarter.months) · so far" : quarter.months)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                if let change { change }
-            }
-
-            HStack(spacing: 0) {
-                total(value: "\(quarter.sessions)", label: "Sessions")
-                total(value: hoursText(quarter.minutes), label: "Time")
-                total(value: "\(quarter.activeDays.count)", label: "Active days")
-            }
-
-            let types = WorkoutType.allCases.filter { !quarter.workouts(for: $0).isEmpty }
-            if !types.isEmpty {
-                Divider()
-                VStack(spacing: 8) {
-                    ForEach(types) { type in
-                        activityRow(type)
-                    }
-                }
-            }
-        }
-        .padding(14)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 16))
     }
 
-    /// Time against the quarter before. Left off for the quarter still under way.
-    private var change: Text? {
-        guard !quarter.isCurrent, let previous, previous.minutes > 0 else { return nil }
-        let pct = Int(((Double(quarter.minutes) / Double(previous.minutes) - 1) * 100).rounded())
-        guard pct != 0 else { return Text("Same time as \(previous.title)").font(.caption).foregroundStyle(.secondary) }
-        return Text("\(pct > 0 ? "▲" : "▼") \(abs(pct))% time")
-            .font(.caption.bold())
-            .foregroundStyle(pct > 0 ? Color.green : Color.orange)
-    }
-
-    private func total(value: String, label: String) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(value).font(.title3.bold()).monospacedDigit()
-            Text(label).font(.caption2).foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func activityRow(_ type: WorkoutType) -> some View {
-        let ws = quarter.workouts(for: type)
-        let km = quarter.km(for: type)
-        return HStack(spacing: 10) {
-            Image(systemName: type.icon)
+    private var header: some View {
+        HStack(spacing: 0) {
+            Text("Quarter")
+                .frame(width: labelWidth, alignment: .leading)
                 .font(.caption.bold())
-                .foregroundStyle(type.color)
-                .frame(width: 24)
-            Text(type.displayName.capitalized).font(.subheadline)
-            Spacer()
-            Group {
-                Text("\(ws.count)×")
-                Text(hoursText(ws.map(\.durationMinutes).reduce(0, +)))
-                    .frame(minWidth: 48, alignment: .trailing)
-                Text(km > 0 ? String(format: km >= 100 ? "%.0f km" : "%.1f km", km) : "")
-                    .frame(minWidth: 62, alignment: .trailing)
+                .foregroundStyle(.secondary)
+                .padding(.leading, 16)
+            ForEach(columns) { col in
+                Image(systemName: col.icon)
+                    .frame(maxWidth: .infinity)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(col.color)
             }
-            .font(.subheadline)
-            .monospacedDigit()
-            .foregroundStyle(.secondary)
+            Text("Total")
+                .frame(maxWidth: .infinity)
+                .font(.caption.bold())
+                .foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 8)
+        .padding(.trailing, 8)
+        .background(.bar)
+    }
+
+    private func value(_ q: QuarterSummary, _ type: WorkoutType?) -> Double {
+        let ws = type.map { q.workouts(for: $0) } ?? q.workouts.filter { columns.contains($0.type) }
+        switch measure {
+        case .hours: return Double(ws.map(\.durationMinutes).reduce(0, +)) / 60
+        case .sessions: return Double(ws.count)
+        case .km: return ws.compactMap(\.distanceKm).reduce(0, +)
+        }
+    }
+
+    private func text(_ v: Double) -> String {
+        switch measure {
+        case .hours: v < 1 ? "\(Int((v * 60).rounded()))m" : String(format: v < 10 ? "%.1f" : "%.0f", v)
+        case .sessions: "\(Int(v))"
+        case .km: String(format: v < 100 ? "%.1f" : "%.0f", v)
+        }
+    }
+
+    /// The biggest value in each column, for shading.
+    private func maxima(_ quarters: [QuarterSummary]) -> [WorkoutType?: Double] {
+        var m: [WorkoutType?: Double] = [:]
+        for t in columns.map(Optional.some) + [nil] {
+            m[t] = quarters.map { value($0, t) }.max() ?? 0
+        }
+        return m
+    }
+
+    private func row(_ q: QuarterSummary, maxima: [WorkoutType?: Double]) -> some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(q.title.replacingOccurrences(of: " 20", with: " \u{2019}"))
+                    .font(q.isCurrent ? .caption.bold() : .caption)
+                    .foregroundStyle(q.isCurrent ? Color.appTeal : Color.primary)
+                Text(q.isCurrent ? "so far" : q.months)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(width: labelWidth, alignment: .leading)
+            .padding(.leading, 16)
+
+            ForEach(columns) { col in
+                cell(value(q, col), max: maxima[col] ?? 0, color: col.color)
+            }
+            cell(value(q, nil), max: maxima[nil] ?? 0, color: .appTeal, bold: true)
+        }
+        .padding(.vertical, 5)
+        .padding(.trailing, 8)
+        .background(q.isCurrent ? Color.appTeal.opacity(0.08) : Color.clear)
+    }
+
+    @ViewBuilder
+    private func cell(_ v: Double, max: Double, color: Color, bold: Bool = false) -> some View {
+        if v > 0.001 {
+            let share = max > 0 ? v / max : 0
+            Text(text(v))
+                .font(.system(size: 13, weight: bold ? .bold : .semibold, design: .rounded))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .foregroundStyle(share > 0.45 ? Color.white : color)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .background(color.opacity(0.15 + 0.75 * share), in: RoundedRectangle(cornerRadius: 6))
+                .padding(.horizontal, 2)
+        } else {
+            Text("–")
+                .font(.caption2)
+                .foregroundStyle(.secondary.opacity(0.4))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
         }
     }
 }
