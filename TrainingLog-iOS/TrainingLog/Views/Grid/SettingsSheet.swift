@@ -225,7 +225,23 @@ struct ThemeEditSheet: View {
     @State private var confirmDelete = false
 
     private var isNew: Bool { !store.all.contains { $0.id == theme.id } }
-    private var canSave: Bool { !theme.name.trimmingCharacters(in: .whitespaces).isEmpty }
+    private var canSave: Bool { !theme.name.trimmingCharacters(in: .whitespaces).isEmpty && blocking.isEmpty }
+
+    /// Only one theme runs at a time. Earlier themes that run into this one are ended the
+    /// day before it starts; a theme starting on or after this one's start has to be
+    /// avoided by changing the dates.
+    private var clashes: [TrainingTheme] { store.clashes(with: theme) }
+    private var toEnd: [TrainingTheme] {
+        let start = Calendar.current.startOfDay(for: theme.start)
+        return clashes.filter { Calendar.current.startOfDay(for: $0.start) < start }
+    }
+    private var blocking: [TrainingTheme] {
+        let start = Calendar.current.startOfDay(for: theme.start)
+        return clashes.filter { Calendar.current.startOfDay(for: $0.start) >= start }
+    }
+    private var dayBeforeStart: Date {
+        Calendar.current.date(byAdding: .day, value: -1, to: Calendar.current.startOfDay(for: theme.start)) ?? theme.start
+    }
 
     var body: some View {
         NavigationStack {
@@ -267,7 +283,19 @@ struct ThemeEditSheet: View {
                                    in: theme.start..., displayedComponents: .date)
                     }
                 } footer: {
-                    Text("An ongoing theme carries on until you end it.")
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("An ongoing theme carries on until you end it. Only one theme runs at a time.")
+                        ForEach(toEnd) { t in
+                            Label("Saving ends \u{201C}\(t.name)\u{201D} on \(dayBeforeStart.formatted(.dateTime.day().month(.abbreviated))).",
+                                  systemImage: "info.circle")
+                                .foregroundStyle(.orange)
+                        }
+                        ForEach(blocking) { t in
+                            Label("Overlaps \u{201C}\(t.name)\u{201D} (\(t.dateRange)). End this theme before it starts.",
+                                  systemImage: "exclamationmark.triangle")
+                                .foregroundStyle(.red)
+                        }
+                    }
                 }
                 if !isNew {
                     Section {
@@ -282,6 +310,10 @@ struct ThemeEditSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         if let end = theme.end, end < theme.start { theme.end = theme.start }
+                        for var t in toEnd {
+                            t.end = max(Calendar.current.startOfDay(for: t.start), dayBeforeStart)
+                            store.save(t)
+                        }
                         store.save(theme)
                         dismiss()
                     }

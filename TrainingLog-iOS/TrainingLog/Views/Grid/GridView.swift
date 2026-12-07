@@ -61,6 +61,11 @@ struct GridView: View {
     private var scrollContent: some View {
         ScrollView {
             VStack(spacing: 0) {
+                if let current = themeStore.current {
+                    ThemeBanner(theme: current) { editingTheme = current }
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
+                }
                 SyncWarning()
                 HeroHeader()
                     .padding(.horizontal, 16)
@@ -142,14 +147,17 @@ struct GridView: View {
             }
             if !collapsedWeeks.contains(group.week) {
                 ForEach(group.days) { day in
-                    ForEach(themesStarting(atTopRow: day)) { theme in
-                        themeLabel(theme)
-                    }
-                    GridRow(day: day, columns: columns,
-                            themes: themeStore.themes(on: day.date),
-                            onStartTheme: { editingTheme = TrainingTheme(name: "", start: day.date) },
-                            onEditTheme: { editingTheme = $0 }) { workouts in
-                        selectedWorkouts = workouts
+                    // One view per day: the lazy stack loses track of rows that return two.
+                    VStack(spacing: 0) {
+                        ForEach(themesStarting(atTopRow: day)) { theme in
+                            themeLabel(theme)
+                        }
+                        GridRow(day: day, columns: columns,
+                                themes: themeStore.themes(on: day.date),
+                                onStartTheme: { editingTheme = TrainingTheme(name: "", start: day.date) },
+                                onEditTheme: { editingTheme = $0 }) { workouts in
+                            selectedWorkouts = workouts
+                        }
                     }
                 }
             }
@@ -1121,5 +1129,64 @@ struct QuarterlyView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
         }
+    }
+}
+
+// MARK: - Current theme
+
+/// The theme running today, across the top of Overview. Tap to edit it.
+struct ThemeBanner: View {
+    let theme: TrainingTheme
+    let onTap: () -> Void
+
+    private var dayNumber: Int {
+        let cal = Calendar.current
+        return (cal.dateComponents([.day], from: cal.startOfDay(for: theme.start), to: cal.startOfDay(for: .now)).day ?? 0) + 1
+    }
+
+    private var detail: String {
+        let f = Date.FormatStyle.dateTime.day().month(.abbreviated)
+        guard let end = theme.end else { return "Day \(dayNumber) · since \(theme.start.formatted(f))" }
+        let cal = Calendar.current
+        let total = (cal.dateComponents([.day], from: cal.startOfDay(for: theme.start), to: cal.startOfDay(for: end)).day ?? 0) + 1
+        return "Day \(dayNumber) of \(total) · ends \(end.formatted(f))"
+    }
+
+    var body: some View {
+        Button(action: onTap) {
+            HStack(spacing: 12) {
+                Text(theme.emoji.isEmpty ? "🏷️" : theme.emoji)
+                    .font(.title2)
+                    .frame(width: 40, height: 40)
+                    .background(.white.opacity(0.22), in: Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("CURRENT THEME")
+                        .font(.caption2.weight(.semibold))
+                        .tracking(0.6)
+                        .foregroundStyle(.white.opacity(0.8))
+                    Text(theme.name)
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.85))
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.caption.bold())
+                    .foregroundStyle(.white.opacity(0.7))
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                LinearGradient(colors: [theme.color, theme.color.opacity(0.78)],
+                               startPoint: .leading, endPoint: .trailing),
+                in: RoundedRectangle(cornerRadius: 18))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Current theme: \(theme.name). \(detail)")
+        .accessibilityHint("Edit the theme")
     }
 }

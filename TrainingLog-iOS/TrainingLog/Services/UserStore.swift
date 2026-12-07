@@ -549,6 +549,7 @@ struct TrainingTheme: Codable, Identifiable, Equatable {
         let sameYear = Calendar.current.isDate(start, equalTo: lastDay, toGranularity: .year)
         let s = sameYear ? start.formatted(f) : start.formatted(f.year())
         guard let end else { return "\(s) – now" }
+        if Calendar.current.isDate(start, inSameDayAs: end) { return s }
         return "\(s) – \(sameYear ? end.formatted(f) : end.formatted(f.year()))"
     }
 }
@@ -567,6 +568,22 @@ final class ThemeStore: ObservableObject {
     /// Newest first, deleted ones left out.
     var themes: [TrainingTheme] {
         all.filter { !$0.isDeleted }.sorted { $0.start > $1.start }
+    }
+
+    /// The theme running today, if any.
+    var current: TrainingTheme? { themes(on: .now).first }
+
+    /// Other themes whose days overlap this one's. Only one theme may run at a time.
+    func clashes(with theme: TrainingTheme) -> [TrainingTheme] {
+        let cal = Calendar.current
+        let start = cal.startOfDay(for: theme.start)
+        let last = theme.end.map { cal.startOfDay(for: $0) } ?? .distantFuture
+        return themes.filter { other in
+            guard other.id != theme.id else { return false }
+            let oStart = cal.startOfDay(for: other.start)
+            let oLast = other.end.map { cal.startOfDay(for: $0) } ?? .distantFuture
+            return oStart <= last && oLast >= start
+        }
     }
 
     func themes(on date: Date) -> [TrainingTheme] {
