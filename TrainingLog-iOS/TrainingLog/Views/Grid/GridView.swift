@@ -70,12 +70,9 @@ struct GridView: View {
                 HeroHeader()
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
-                WeekStats()
-                    .padding(.horizontal, 16)
-                    .padding(.top, 12)
                 QuarterLinkRow()
                     .padding(.horizontal, 16)
-                    .padding(.top, 8)
+                    .padding(.top, 12)
                 SectionTitle("Activity")
                 LazyVStack(spacing: 0, pinnedViews: .sectionHeaders) {
                     Section {
@@ -804,77 +801,6 @@ struct HeroHeader: View {
     }
 }
 
-// MARK: - This week
-
-/// Four small cards: training minutes, km run, sessions against the target, and the
-/// healthy-eating streak.
-struct WeekStats: View {
-    @Environment(HealthKitManager.self) private var hk
-    @EnvironmentObject var userStore: UserStore
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    private var thisWeek: [DailyHealthData] {
-        let start = Calendar.current.dateInterval(of: .weekOfYear, for: .now)?.start ?? .now
-        return hk.dailyData.filter { $0.date >= start }
-    }
-
-    var body: some View {
-        let workouts = thisWeek.flatMap(\.workouts)
-        let minutes = workouts.map(\.durationMinutes).reduce(0, +)
-        let km = workouts.filter { $0.type == .run }.compactMap(\.distanceKm).reduce(0, +)
-        let target = userStore.weeklySessionTarget
-        let streak = userStore.healthyEatingStreak
-
-        VStack(alignment: .leading, spacing: 8) {
-            Text("This week")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .padding(.leading, 4)
-            // One row of four; two rows of two with very large text.
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8),
-                                     count: dynamicTypeSize >= .xLarge ? 2 : 4), spacing: 8) {
-                card(icon: "clock.fill", tint: .appTeal, value: "\(minutes)", unit: "min", label: "Training")
-                card(icon: "figure.run", tint: WorkoutType.run.color, value: String(format: km >= 10 ? "%.0f" : "%.1f", km), unit: "km", label: "Running")
-                card(icon: "checkmark.circle.fill", tint: .indigo, value: "\(workouts.count)", unit: "/ \(target)", label: "Sessions",
-                     progress: Double(workouts.count) / Double(max(1, target)))
-                card(icon: UserStore.healthyIcon, tint: .green, value: "\(streak)", unit: streak == 1 ? "day" : "days", label: "Eating")
-            }
-        }
-    }
-
-    private func card(icon: String, tint: Color, value: String, unit: String, label: String,
-                      progress: Double? = nil) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Image(systemName: icon)
-                .font(.caption.bold())
-                .foregroundStyle(tint)
-                .frame(width: 24, height: 24)
-                .background(tint.opacity(0.15), in: Circle())
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(value)
-                    .font(.title3.bold())
-                    .monospacedDigit()
-                Text(unit)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
-            Text(label)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-            if let progress {
-                ProgressView(value: min(progress, 1))
-                    .tint(tint)
-            }
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
-    }
-}
-
 // MARK: - Quarters
 
 /// Totals for one calendar quarter.
@@ -925,7 +851,7 @@ struct QuarterSummary: Identifiable {
     }
 }
 
-/// The row under "This week" that opens the quarterly totals.
+/// The row under the dashboard that opens the quarterly totals.
 struct QuarterLinkRow: View {
     @Environment(HealthKitManager.self) private var hk
 
