@@ -1,14 +1,42 @@
 import SwiftUI
+import SwiftData
 import UserNotifications
 
 struct SettingsSheet: View {
     @EnvironmentObject var userStore: UserStore
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(AppAccent.storageKey) private var accent: AppAccent = .teal
+    @State private var accentWhenOpened: AppAccent? = nil
 
     var body: some View {
         NavigationStack {
             Form {
                 syncSection
+                Section {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 5), spacing: 14) {
+                        ForEach(AppAccent.allCases) { a in
+                            Button { accent = a } label: {
+                                Circle()
+                                    .fill(LinearGradient(colors: [a.color, a.dark], startPoint: .top, endPoint: .bottom))
+                                    .frame(width: 38, height: 38)
+                                    .overlay {
+                                        if a == accent {
+                                            Image(systemName: "checkmark").font(.subheadline.bold()).foregroundStyle(.white)
+                                        }
+                                    }
+                                    .overlay(Circle().stroke(a == accent ? a.color : .clear, lineWidth: 2).padding(-4))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(a.name)
+                            .accessibilityAddTraits(a == accent ? .isSelected : [])
+                        }
+                    }
+                    .padding(.vertical, 6)
+                } header: {
+                    Text("App colour")
+                } footer: {
+                    Text("\(accent.name). Used for buttons, highlights and the Overview dashboard.")
+                }
                 Section {
                     NavigationLink {
                         ThemesListView()
@@ -56,6 +84,13 @@ struct SettingsSheet: View {
                 Section {
                     NavigationLink("Advanced") { AdvancedSettings().environmentObject(userStore) }
                 }
+            }
+            .tint(accent.color)
+            .onAppear { if accentWhenOpened == nil { accentWhenOpened = accent } }
+            .onDisappear {
+                // Repaint the whole app in the new colour once Settings closes.
+                if accent != accentWhenOpened { NotificationCenter.default.post(name: .appAccentChanged, object: nil) }
+                accentWhenOpened = nil
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
@@ -190,18 +225,14 @@ struct ThemesListView: View {
         }
     }
 
+    @ViewBuilder
     private func row(_ t: TrainingTheme) -> some View {
-        Button { editing = t } label: {
-            HStack(spacing: 12) {
-                RoundedRectangle(cornerRadius: 2).fill(t.color).frame(width: 4, height: 34)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(t.label).font(.body.weight(.medium)).foregroundStyle(Color.primary)
-                    Text(t.dateRange).font(.caption).foregroundStyle(Color.secondary)
-                }
-                Spacer()
-                if t.end == nil {
-                    Text("Ongoing").font(.caption2.bold()).foregroundStyle(t.color)
-                }
+        let started = Calendar.current.startOfDay(for: t.start) <= Calendar.current.startOfDay(for: .now)
+        Group {
+            if started {
+                NavigationLink { ThemeRecapView(theme: t) } label: { rowLabel(t) }
+            } else {
+                Button { editing = t } label: { rowLabel(t) }
             }
         }
         .swipeActions {
@@ -214,6 +245,20 @@ struct ThemesListView: View {
                 .tint(.orange)
             }
         }
+    }
+
+    private func rowLabel(_ t: TrainingTheme) -> some View {
+            HStack(spacing: 12) {
+                RoundedRectangle(cornerRadius: 2).fill(t.color).frame(width: 4, height: 34)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(t.label).font(.body.weight(.medium)).foregroundStyle(Color.primary)
+                    Text(t.dateRange).font(.caption).foregroundStyle(Color.secondary)
+                }
+                Spacer()
+                if t.end == nil {
+                    Text("Ongoing").font(.caption2.bold()).foregroundStyle(t.color)
+                }
+            }
     }
 }
 
@@ -326,5 +371,210 @@ struct ThemeEditSheet: View {
                 Text("The tag is taken off those days. Your workouts aren't affected.")
             }
         }
+    }
+}
+
+// MARK: - Theme recap
+
+/// Totals and averages for a stretch of days.
+struct PeriodStats {
+    let days: Int
+    let minutes: Int
+    let sessions: Int
+    let runKm: Double
+    let minutesByType: [WorkoutType: Int]
+    let sleepHours: Double?
+    let sleepScore: Double?
+    let energy: Double?
+    let healthyDays: Int
+    let eatingLogged: Int
+    let pain: Double?
+    let painPeak: Int?
+
+    @MainActor
+    init(from start: Date, to last: Date, data: [DailyHealthData], userStore: UserStore, injuries: [Injury]) {
+        let cal = Calendar.current
+        let s = cal.startOfDay(for: start), l = cal.startOfDay(for: last)
+        days = max(1, (cal.dateComponents([.day], from: s, to: l).day ?? 0) + 1)
+        let inRange = data.filter { let d = cal.startOfDay(for: $0.date); return d >= s && d <= l }
+        let workouts = inRange.flatMap(\.workouts)
+        minutes = workouts.map(\.durationMinutes).reduce(0, +)
+        sessions = workouts.count
+        runKm = workouts.filter { $0.type == .run }.compactMap(\.distanceKm).reduce(0, +)
+        minutesByType = Dictionary(grouping: workouts, by: \.type).mapValues { $0.map(\.durationMinutes).reduce(0, +) }
+        let sleeps = inRange.compactMap(\.sleep)
+        sleepHours = sleeps.isEmpty ? nil : sleeps.map(\.totalMinutes).reduce(0, +) / Double(sleeps.count) / 60
+        sleepScore = sleeps.isEmpty ? nil : Double(sleeps.map(\.score).reduce(0, +)) / Double(sleeps.count)
+        var energies: [Int] = [], healthy = 0, logged = 0
+        var day = s
+        while day <= l {
+            if let e = userStore.energy(for: day) { energies.append(e) }
+            if let a = userStore.ateHealthily(on: day) { logged += 1; if a { healthy += 1 } }
+            guard let next = cal.date(byAdding: .day, value: 1, to: day) else { break }
+            day = next
+        }
+        energy = energies.isEmpty ? nil : Double(energies.reduce(0, +)) / Double(energies.count)
+        healthyDays = healthy
+        eatingLogged = logged
+        let pains = injuries.filter { let d = cal.startOfDay(for: $0.date); return d >= s && d <= l }.map(\.pain)
+        pain = pains.isEmpty ? nil : Double(pains.reduce(0, +)) / Double(pains.count)
+        painPeak = pains.max()
+    }
+}
+
+/// How a theme went: its totals and averages next to the same number of days just before it.
+struct ThemeRecapView: View {
+    let theme: TrainingTheme
+    @Environment(HealthKitManager.self) private var hk
+    @EnvironmentObject var userStore: UserStore
+    @Query private var injuries: [Injury]
+    @State private var editing: TrainingTheme? = nil
+
+    private var cal: Calendar { Calendar.current }
+    private var start: Date { cal.startOfDay(for: theme.start) }
+    private var last: Date { min(theme.lastDay, cal.startOfDay(for: .now)) }
+    private var isFinished: Bool { theme.lastDay < cal.startOfDay(for: .now) }
+
+    var body: some View {
+        let now = PeriodStats(from: start, to: last, data: hk.dailyData, userStore: userStore, injuries: injuries)
+        let beforeEnd = cal.date(byAdding: .day, value: -1, to: start) ?? start
+        let beforeStart = cal.date(byAdding: .day, value: -(now.days - 1), to: beforeEnd) ?? beforeEnd
+        let before = PeriodStats(from: beforeStart, to: beforeEnd, data: hk.dailyData, userStore: userStore, injuries: injuries)
+        let f = Date.FormatStyle.dateTime.day().month(.abbreviated)
+
+        List {
+            Section {
+                HStack(spacing: 12) {
+                    Text(theme.emoji.isEmpty ? "🏷️" : theme.emoji)
+                        .font(.title)
+                        .frame(width: 52, height: 52)
+                        .background(.white.opacity(0.22), in: Circle())
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(isFinished ? "THEME RECAP" : "SO FAR")
+                            .font(.caption2.weight(.semibold)).tracking(0.6)
+                            .foregroundStyle(.white.opacity(0.8))
+                        Text(theme.name).font(.title3.bold()).foregroundStyle(.white)
+                        Text("\(theme.dateRange) · \(now.days) \(now.days == 1 ? "day" : "days")")
+                            .font(.caption).foregroundStyle(.white.opacity(0.85))
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(LinearGradient(colors: [theme.color, theme.color.opacity(0.78)],
+                                           startPoint: .leading, endPoint: .trailing),
+                            in: RoundedRectangle(cornerRadius: 18))
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+            }
+
+            Section {
+                compareRow("Training", now: Double(now.minutes), before: Double(before.minutes), text: { hoursText(Int($0)) })
+                compareRow("Sessions", now: Double(now.sessions), before: Double(before.sessions), text: { "\(Int($0))" })
+                compareRow("Running", now: now.runKm, before: before.runKm, text: { String(format: "%.0f km", $0) })
+                compareRow("Sleep", now: now.sleepHours, before: before.sleepHours, text: { String(format: "%.1f h a night", $0) })
+                compareRow("Sleep score", now: now.sleepScore, before: before.sleepScore, text: { String(format: "%.0f", $0) })
+                compareRow("Energy", now: now.energy, before: before.energy, text: { String(format: "%.1f / 10", $0) })
+                compareRow("Ate healthily", now: now.eatingLogged > 0 ? Double(now.healthyDays) : nil,
+                           before: before.eatingLogged > 0 ? Double(before.healthyDays) : nil,
+                           text: { "\(Int($0)) \(Int($0) == 1 ? "day" : "days")" })
+                if now.pain != nil || before.pain != nil {
+                    compareRow("Average pain", now: now.pain, before: before.pain, lowerIsBetter: true,
+                               text: { String(format: "%.1f / 10", $0) })
+                }
+            } header: {
+                Text("Compared with the \(now.days) days before")
+            } footer: {
+                Text("Before: \(beforeStart.formatted(f)) – \(beforeEnd.formatted(f)).")
+            }
+
+            let types = WorkoutType.allCases.filter { (now.minutesByType[$0] ?? 0) + (before.minutesByType[$0] ?? 0) > 0 }
+            if !types.isEmpty {
+                Section("By activity") {
+                    ForEach(types, id: \.self) { t in
+                        compareRow(t.displayName.capitalized, icon: t.icon, tint: t.color,
+                                   now: Double(now.minutesByType[t] ?? 0), before: Double(before.minutesByType[t] ?? 0),
+                                   text: { hoursText(Int($0)) })
+                    }
+                }
+            }
+        }
+        .navigationTitle(isFinished ? "Recap" : "So far")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("Edit") { editing = ThemeStore.shared.themes.first { $0.id == theme.id } ?? theme }
+            }
+        }
+        .sheet(item: $editing) { ThemeEditSheet(theme: $0) }
+    }
+
+    /// One measure: this period's value, then the period before and a green/red arrow.
+    @ViewBuilder
+    private func compareRow(_ title: String, icon: String? = nil, tint: Color = .secondary,
+                            now: Double?, before: Double?, lowerIsBetter: Bool = false,
+                            text: @escaping (Double) -> String) -> some View {
+        HStack(spacing: 10) {
+            if let icon {
+                Image(systemName: icon).foregroundStyle(tint).frame(width: 22)
+            }
+            Text(title).foregroundStyle(Color.primary)
+            Spacer()
+            VStack(alignment: .trailing, spacing: 1) {
+                Text(now.map(text) ?? "–").font(.body.weight(.semibold)).monospacedDigit()
+                    .foregroundStyle(Color.primary)
+                if let before {
+                    HStack(spacing: 3) {
+                        if let now, abs(now - before) > 0.05 * max(abs(before), 1) {
+                            let up = now > before
+                            Image(systemName: up ? "arrow.up" : "arrow.down")
+                                .foregroundStyle(up != lowerIsBetter ? Color.green : Color.red)
+                        }
+                        Text("was \(text(before))").foregroundStyle(Color.secondary)
+                    }
+                    .font(.caption)
+                }
+            }
+        }
+    }
+}
+
+/// Shown on Overview for a week after a theme ends: a link to how it went.
+struct ThemeRecapLink: View {
+    let theme: TrainingTheme
+    let onDismiss: () -> Void
+
+    var body: some View {
+        NavigationLink { ThemeRecapView(theme: theme) } label: {
+            HStack(spacing: 10) {
+                Text(theme.emoji.isEmpty ? "🏁" : theme.emoji)
+                    .frame(width: 24, height: 24)
+                    .background(theme.color.opacity(0.15), in: Circle())
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("\(theme.name) finished")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.primary)
+                        .lineLimit(1)
+                    Text("See how it went")
+                        .font(.caption)
+                        .foregroundStyle(Color.secondary)
+                }
+                Spacer()
+                Button(action: onDismiss) {
+                    Image(systemName: "xmark")
+                        .font(.caption.bold())
+                        .foregroundStyle(.tertiary)
+                        .padding(6)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Hide")
+                Image(systemName: "chevron.right")
+                    .font(.caption.bold())
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(10)
+            .background(theme.color.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
     }
 }

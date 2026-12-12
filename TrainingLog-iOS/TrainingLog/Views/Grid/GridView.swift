@@ -58,6 +58,20 @@ struct GridView: View {
         }
     }
 
+    /// Recap IDs the user has closed on Overview.
+    @AppStorage("hiddenThemeRecaps") private var hiddenRecaps = ""
+
+    /// A theme that ended in the last 7 days, whose recap hasn't been closed.
+    private var recentlyEndedTheme: TrainingTheme? {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: .now)
+        guard let weekAgo = cal.date(byAdding: .day, value: -7, to: today) else { return nil }
+        return themeStore.themes
+            .filter { $0.end != nil && $0.lastDay < today && $0.lastDay >= weekAgo
+                      && !hiddenRecaps.contains($0.id.uuidString) }
+            .max { $0.lastDay < $1.lastDay }
+    }
+
     private var scrollContent: some View {
         ScrollView {
             VStack(spacing: 0) {
@@ -65,6 +79,13 @@ struct GridView: View {
                     ThemeBanner(theme: current) { editingTheme = current }
                         .padding(.horizontal, 16)
                         .padding(.top, 8)
+                }
+                if let ended = recentlyEndedTheme {
+                    ThemeRecapLink(theme: ended) {
+                        hiddenRecaps = (hiddenRecaps.split(separator: ",").map(String.init) + [ended.id.uuidString]).joined(separator: ",")
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
                 }
                 SyncWarning()
                 HeroHeader()
@@ -795,7 +816,7 @@ struct HeroHeader: View {
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            LinearGradient(colors: [Color.appTeal, Color(hex: "#077A74")],
+            LinearGradient(colors: [Color.appTeal, Color.appTealDark],
                            startPoint: .topLeading, endPoint: .bottomTrailing),
             in: RoundedRectangle(cornerRadius: 22))
     }

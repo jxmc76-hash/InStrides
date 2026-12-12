@@ -20,6 +20,9 @@ struct ContentView: View {
     @State private var shownPrompts: Set<UUID> = []
     @State private var workoutPrompt: WorkoutPrompt? = nil
     @State private var showEnergyPicker = false
+    @AppStorage(AppAccent.storageKey) private var accent: AppAccent = .teal
+    /// Bumped when the app colour changes, so every screen redraws in it.
+    @State private var accentRedraw = 0
     @Environment(\.scenePhase) private var scenePhase
     // No sort: on @Query — it's broken on iOS 26; the code below sorts where needed.
     @Query private var allSessions: [PlanSession]
@@ -150,7 +153,8 @@ struct ContentView: View {
                     .environmentObject(userStore)
             }
         }
-        .tint(.appTeal)
+        .id(accentRedraw)
+        .tint(accent.color)
         .environment(healthKit)
         .environmentObject(userStore)
         .task {
@@ -191,6 +195,9 @@ struct ContentView: View {
                 // Safety net: anything not yet saved gets saved (and sent to iCloud) on leaving the app.
                 try? context.save()
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .appAccentChanged)) { _ in
+            accentRedraw += 1
         }
         .onReceive(NotificationCenter.default.publisher(for: .openEnergyPicker)) { _ in
             showEnergyPicker = true

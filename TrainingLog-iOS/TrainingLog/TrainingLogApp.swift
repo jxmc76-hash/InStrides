@@ -42,6 +42,8 @@ struct TrainingLogApp: App {
 
 extension Notification.Name {
     static let openEnergyPicker = Notification.Name("openEnergyPicker")
+    /// The app colour changed in Settings; redraw everything.
+    static let appAccentChanged = Notification.Name("appAccentChanged")
     /// Energy was logged from a notification button; the open app should reload it.
     static let energyLoggedExternally = Notification.Name("energyLoggedExternally")
 }
@@ -55,8 +57,14 @@ enum EnergyNotification {
         ("energy-8", "💪 Good (8)", 8),
     ]
 
+    static let typedID = "energy-typed"
+
     static func register() {
-        let actions = choices.map { UNNotificationAction(identifier: $0.id, title: $0.title, options: []) }
+        var actions = choices.map { UNNotificationAction(identifier: $0.id, title: $0.title, options: []) }
+        // Any score 1–10, typed straight into the notification.
+        actions.append(UNTextInputNotificationAction(
+            identifier: typedID, title: "✏️ Another score…", options: [],
+            textInputButtonTitle: "Log", textInputPlaceholder: "Energy 1–10"))
         let category = UNNotificationCategory(identifier: category, actions: actions, intentIdentifiers: [])
         UNUserNotificationCenter.current().setNotificationCategories([category])
     }
@@ -75,10 +83,16 @@ class AppDelegate: NSObject, UIApplicationDelegate, @preconcurrency UNUserNotifi
             completionHandler()
             return
         }
-        if let choice = EnergyNotification.choices.first(where: { $0.id == response.actionIdentifier }) {
+        var score = EnergyNotification.choices.first(where: { $0.id == response.actionIdentifier })?.score
+        if response.actionIdentifier == EnergyNotification.typedID,
+           let typed = (response as? UNTextInputNotificationResponse)?.userText,
+           let n = Int(typed.trimmingCharacters(in: .whitespacesAndNewlines)) {
+            score = (1...10).contains(n) ? n : nil
+        }
+        if let score {
             // Logged straight from the notification: save it without opening the picker.
             Task { @MainActor in
-                UserStore().setEnergy(choice.score, for: Calendar.current.startOfDay(for: .now))
+                UserStore().setEnergy(score, for: Calendar.current.startOfDay(for: .now))
                 NotificationCenter.default.post(name: .energyLoggedExternally, object: nil)
                 completionHandler()
             }
@@ -117,7 +131,7 @@ func scheduleEnergyReminder(time: Date, loggedToday: Bool) async {
 
         let content = UNMutableNotificationContent()
         content.title = "Training Log"
-        content.body = "How's your energy today? Press and hold for quick answers, or tap to pick 1–10."
+        content.body = "How's your energy today? Press and hold to answer without opening the app."
         content.sound = .default
         content.categoryIdentifier = EnergyNotification.category
         content.userInfo = ["url": "traininglog://energy"]

@@ -55,12 +55,44 @@ enum WorkoutType: String, CaseIterable, Identifiable, Codable {
     }
 }
 
+/// The app's main colour, picked in Settings. Stored per device.
+enum AppAccent: String, CaseIterable, Identifiable {
+    case teal, blue, indigo, purple, pink, red, orange, green, graphite
+    var id: String { rawValue }
+
+    static let storageKey = "appAccent"
+    static var current: AppAccent {
+        AppAccent(rawValue: UserDefaults.standard.string(forKey: storageKey) ?? "") ?? .teal
+    }
+
+    var name: String { rawValue.capitalized }
+
+    /// Main shade, then a darker one for gradients.
+    private var hexes: (String, String) {
+        switch self {
+        case .teal:     ("#0BB5AC", "#077A74")
+        case .blue:     ("#2F7DE1", "#1D57A3")
+        case .indigo:   ("#5856D6", "#3A38A0")
+        case .purple:   ("#8E4EC6", "#63328F")
+        case .pink:     ("#E0457B", "#A82E58")
+        case .red:      ("#E5484D", "#A8303A")
+        case .orange:   ("#EE7A1A", "#B0560F")
+        case .green:    ("#30A46C", "#1F7049")
+        case .graphite: ("#5B6573", "#3A414B")
+        }
+    }
+    var color: Color { Color(hex: hexes.0) }
+    var dark: Color { Color(hex: hexes.1) }
+}
+
 extension ShapeStyle where Self == Color {
-    static var appTeal: Color { Color(hex: "#0BB5AC") }
+    static var appTeal: Color { AppAccent.current.color }
 }
 
 extension Color {
-    static let appTeal = Color(hex: "#0BB5AC")
+    /// The app's main colour (teal unless changed in Settings).
+    static var appTeal: Color { AppAccent.current.color }
+    static var appTealDark: Color { AppAccent.current.dark }
 
     init(hex: String) {
         let hex = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)

@@ -135,7 +135,7 @@ struct InsightCard: View {
         .padding(16)
         .background(
             LinearGradient(
-                colors: [Color.appTeal, Color(hex: "#076E69")],
+                colors: [Color.appTeal, Color.appTealDark],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             ),
