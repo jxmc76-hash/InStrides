@@ -520,8 +520,8 @@ struct InjuryRunningChart: View {
 
 // MARK: - Export
 
-/// Exports injury entries and a day-by-day record of training, sleep, energy and eating as
-/// CSV files, for analysing recovery somewhere else (a spreadsheet, another app, an AI).
+/// Exports one CSV file with a row per day: injury pain and notes alongside training, sleep,
+/// energy and eating, for analysing recovery somewhere else (a spreadsheet, another app, an AI).
 struct ExportSheet: View {
     let injuries: [Injury]
     let groups: [InjuryGroup]
@@ -546,7 +546,11 @@ struct ExportSheet: View {
     @State private var period: Period = .quarter
     /// Injury group id, or "" for every injury.
     @State private var injuryKey: String = ""
-    @State private var files: [URL] = []
+    @State private var file: URL? = nil
+
+    private var fileName: String {
+        "InStrides recovery \(Self.dayFmt.string(from: .now)).csv"
+    }
 
     private var selectedInjuries: [Injury] {
         injuries.filter { injuryKey.isEmpty || InjuryGroup.key(for: $0.bodyPart) == injuryKey }
@@ -580,31 +584,30 @@ struct ExportSheet: View {
                 Section {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("injuries.csv").font(.subheadline.weight(.medium))
-                            Text("Each injury entry: date, injury, pain out of 10, notes.")
+                            Text(fileName).font(.subheadline.weight(.medium))
+                            Text("One row per day: injury, pain and notes, minutes of each activity, km, sleep, energy, healthy eating, weight and theme.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
-                    } icon: { Image(systemName: "bandage") }
-                    Label {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("daily.csv").font(.subheadline.weight(.medium))
-                            Text("One row per day: pain, minutes of each activity, km, sleep, energy, healthy eating, weight and theme.")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                    } icon: { Image(systemName: "calendar") }
+                    } icon: { Image(systemName: "tablecells") }
                 } header: {
-                    Text("Files")
+                    Text("File")
                 } footer: {
-                    Text("CSV files open in Numbers, Excel and Google Sheets, and can be uploaded to most apps and AI tools.")
+                    Text("A CSV file opens in Numbers, Excel and Google Sheets, and can be uploaded to most apps and AI tools.")
                 }
 
                 Section {
-                    ShareLink(items: files) {
+                    if let file {
+                        ShareLink(item: file) {
+                            Label("Export", systemImage: "square.and.arrow.up")
+                                .frame(maxWidth: .infinity)
+                                .font(.headline)
+                        }
+                    } else {
                         Label("Export", systemImage: "square.and.arrow.up")
                             .frame(maxWidth: .infinity)
                             .font(.headline)
+                            .foregroundStyle(.secondary)
                     }
-                    .disabled(files.isEmpty)
                 }
             }
             .navigationTitle("Export data")
@@ -612,24 +615,22 @@ struct ExportSheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
-            .task(id: "\(period.rawValue)|\(injuryKey)") { files = makeFiles() }
+            .task(id: "\(period.rawValue)|\(injuryKey)") { file = makeFile() }
         }
     }
 
-    // MARK: Building the files
+    // MARK: Building the file
 
-    private func makeFiles() -> [URL] {
+    private func makeFile() -> URL? {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("InStrides export", isDirectory: true)
         try? FileManager.default.removeItem(at: dir)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let injuriesURL = dir.appendingPathComponent("injuries.csv")
-        let dailyURL = dir.appendingPathComponent("daily.csv")
+        let url = dir.appendingPathComponent(fileName)
         do {
-            try injuriesCSV().write(to: injuriesURL, atomically: true, encoding: .utf8)
-            try dailyCSV().write(to: dailyURL, atomically: true, encoding: .utf8)
-            return [injuriesURL, dailyURL]
+            try csv().write(to: url, atomically: true, encoding: .utf8)
+            return url
         } catch {
-            return []
+            return nil
         }
     }
 
@@ -658,25 +659,13 @@ struct ExportSheet: View {
         return String(format: "%.\(decimals)f", v)
     }
 
-    private func injuriesCSV() -> String {
-        var lines = ["date,injury,pain_out_of_10,notes"]
-        for i in selectedInjuries.filter({ $0.date >= startDate }).sorted(by: { $0.date < $1.date }) {
-            lines.append([Self.dayFmt.string(from: i.date), field(i.bodyPart), "\(i.pain)", field(i.notes)].joined(separator: ","))
-        }
-        return lines.joined(separator: "\n") + "\n"
-    }
-
-    private func dailyCSV() -> String {
+    private func csv() -> String {
         let cal = Calendar.current
         let types = WorkoutType.allCases
         let byDay = Dictionary(hk.dailyData.map { (cal.startOfDay(for: $0.date), $0) }, uniquingKeysWith: { a, _ in a })
-        var painByDay: [Date: Int] = [:]
-        for i in selectedInjuries {
-            let d = cal.startOfDay(for: i.date)
-            painByDay[d] = max(painByDay[d] ?? 0, i.pain)
-        }
+        let entriesByDay = Dictionary(grouping: selectedInjuries) { cal.startOfDay(for: $0.date) }
 
-        var header = ["date", "pain_out_of_10"]
+        var header = ["date", "injury", "pain_out_of_10", "injury_notes"]
         header += types.map { "\($0.rawValue.lowercased())_min" }
         header += ["run_km", "swim_km", "total_min", "sessions",
                    "sleep_hours", "bedtime", "sleep_score", "energy_out_of_10",
@@ -688,7 +677,15 @@ struct ExportSheet: View {
         while day <= today {
             let data = byDay[day]
             let workouts = data?.workouts ?? []
-            var row = [Self.dayFmt.string(from: day), painByDay[day].map(String.init) ?? ""]
+            // Days with several entries: every injury named, the highest pain, all the notes.
+            let entries = (entriesByDay[day] ?? []).sorted { $0.pain > $1.pain }
+            var names: [String] = []
+            for e in entries where !names.contains(e.bodyPart) { names.append(e.bodyPart) }
+            let notes = entries.map(\.notes).filter { !$0.isEmpty }
+            var row = [Self.dayFmt.string(from: day),
+                       field(names.joined(separator: "; ")),
+                       entries.first.map { "\($0.pain)" } ?? "",
+                       field(notes.joined(separator: " | "))]
             for t in types {
                 let mins = workouts.filter { $0.type == t }.map(\.durationMinutes).reduce(0, +)
                 row.append(mins > 0 ? "\(mins)" : "0")
