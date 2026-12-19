@@ -104,6 +104,12 @@ struct WorkoutDetailSheet: View {
 
         case .flexibility:
             row("Duration", value: "\(workout.durationMinutes) min")
+
+        case .elliptical:
+            row("Duration", value: "\(workout.durationMinutes) min")
+            if let km = workout.distanceKm, km > 0 {
+                row("Distance", value: String(format: "%.2f km", km))
+            }
         }
 
         if !plans.isEmpty {

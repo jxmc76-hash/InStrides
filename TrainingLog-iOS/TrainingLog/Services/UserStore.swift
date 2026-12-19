@@ -59,6 +59,7 @@ final class UserStore: ObservableObject {
     private let weeklyTargetKey        = "weeklySessionTarget"
     private let defaultSessionTimeKey  = "defaultSessionTime"
     private let improvementTypesKey    = "improvementPromptTypes"
+    private let knownTypesKey          = "knownWorkoutTypes"
 
     private let cloud = NSUbiquitousKeyValueStore.default
 
@@ -300,6 +301,21 @@ final class UserStore: ObservableObject {
         UserDefaults.standard.set(improvementPromptTypes.map(\.rawValue), forKey: improvementTypesKey)
     }
 
+    /// Turns on workout types added to the app since the choices on this device were saved.
+    /// Runs once per type, so one the user then switches off stays off.
+    private func addNewWorkoutTypes() {
+        let original = ["RUN", "YOGA", "GYM", "SWIM", "SIT", "FLEXIBILITY"]
+        let known = UserDefaults.standard.stringArray(forKey: knownTypesKey) ?? original
+        let new = WorkoutType.allCases.filter { !known.contains($0.rawValue) }
+        guard !new.isEmpty else { return }
+        selectedColumns += new.filter { !selectedColumns.contains($0) }
+        improvementPromptTypes.formUnion(new)
+        let defaults = UserDefaults.standard
+        defaults.set(selectedColumns.map(\.rawValue), forKey: columnsKey)
+        defaults.set(improvementPromptTypes.map(\.rawValue), forKey: improvementTypesKey)
+        defaults.set(WorkoutType.allCases.map(\.rawValue), forKey: knownTypesKey)
+    }
+
     /// Re-reads saved values, e.g. after an energy score was logged from a notification.
     func reloadFromDisk() { load() }
 
@@ -342,6 +358,7 @@ final class UserStore: ObservableObject {
         if let raw = UserDefaults.standard.stringArray(forKey: improvementTypesKey) {
             improvementPromptTypes = Set(raw.compactMap(WorkoutType.init(rawValue:)))
         }
+        addNewWorkoutTypes()
     }
 }
 

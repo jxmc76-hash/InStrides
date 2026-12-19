@@ -8,6 +8,7 @@ enum WorkoutType: String, CaseIterable, Identifiable, Codable {
     case swim = "SWIM"
     case sit = "SIT"
     case flexibility = "FLEXIBILITY"
+    case elliptical = "ELLIPTICAL"
 
     var id: String { rawValue }
 
@@ -23,6 +24,7 @@ enum WorkoutType: String, CaseIterable, Identifiable, Codable {
         case .swim:        "figure.pool.swim"
         case .sit:         "brain.head.profile"
         case .flexibility: "figure.flexibility"
+        case .elliptical:  "figure.elliptical"
         }
     }
 
@@ -34,6 +36,7 @@ enum WorkoutType: String, CaseIterable, Identifiable, Codable {
         case .swim: Color(hex: "#2BB5C8")
         case .sit:          Color(hex: "#E85A5A")
         case .flexibility:  Color(hex: "#5BAD6F")
+        case .elliptical:   Color(hex: "#3D7BE0")
         }
     }
 
@@ -45,6 +48,7 @@ enum WorkoutType: String, CaseIterable, Identifiable, Codable {
         case .swim: .swimming
         case .sit:          .mindAndBody
         case .flexibility:  .flexibility
+        case .elliptical:   .elliptical
         }
     }
 

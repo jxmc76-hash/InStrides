@@ -25,7 +25,7 @@ struct PlanTextRequest {
 
 @Generable
 struct SessionPattern {
-    @Guide(description: "Workout type", .anyOf(["run", "yoga", "gym", "swim", "sit", "flexibility"]))
+    @Guide(description: "Workout type", .anyOf(["run", "yoga", "gym", "swim", "sit", "flexibility", "elliptical"]))
     var type: String
 
     @Guide(description: "Brief target, e.g. '20 min yoga', 'Easy 5km run' or '45 min gym'")
@@ -55,7 +55,7 @@ struct SessionRemoval {
     @Guide(description: "Last date to remove, YYYY-MM-DD")
     var toDate: String
 
-    @Guide(description: "Only remove this workout type, or 'any'", .anyOf(["any", "run", "yoga", "gym", "swim", "sit", "flexibility"]))
+    @Guide(description: "Only remove this workout type, or 'any'", .anyOf(["any", "run", "yoga", "gym", "swim", "sit", "flexibility", "elliptical"]))
     var type: String
 }
 
@@ -67,7 +67,7 @@ struct SessionChange {
     @Guide(description: "New date, YYYY-MM-DD (the current date if unchanged)")
     var date: String
 
-    @Guide(description: "New workout type (the current type if unchanged)", .anyOf(["run", "yoga", "gym", "swim", "sit", "flexibility"]))
+    @Guide(description: "New workout type (the current type if unchanged)", .anyOf(["run", "yoga", "gym", "swim", "sit", "flexibility", "elliptical"]))
     var type: String
 
     @Guide(description: "New target (the current target if unchanged)")
@@ -391,7 +391,7 @@ struct NaturalLanguagePlanSheet: View {
         do {
             let session = LanguageModelSession(instructions: """
                 You turn plain-English training plans into structured changes. \
-                Workout types: run, yoga, gym, swim, sit (seated meditation / mind and body), flexibility (stretching). \
+                Workout types: run, yoga, gym, swim, sit (seated meditation / mind and body), flexibility (stretching), elliptical (cross trainer). \
                 Only include what the request asks for.
                 """)
             let response = try await session.respond(to: prompt, generating: PlanTextRequest.self)

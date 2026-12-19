@@ -235,7 +235,9 @@ struct GridView: View {
             return "\(d1)–\(d2)"
         }()
         let activeTypes = Set(days.flatMap { $0.workouts }.map { $0.type })
-        let allFive = columns.count >= 5 && columns.allSatisfy { activeTypes.contains($0) }
+        // Elliptical is a stand-in for running, so a gold week doesn't need it.
+        let needed = columns.filter { $0 != .elliptical }
+        let allFive = needed.count >= 5 && needed.allSatisfy { activeTypes.contains($0) }
         return Button(action: onTap) {
             HStack(spacing: 0) {
                 HStack(spacing: 4) {

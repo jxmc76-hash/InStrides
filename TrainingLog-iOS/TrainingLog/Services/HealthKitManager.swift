@@ -26,6 +26,10 @@ final class HealthKitManager {
         URL.applicationSupportDirectory.appendingPathComponent("health-cache.json")
     }
 
+    /// The workout types the saved copy was read with.
+    private static let cachedTypesKey = "healthCacheWorkoutTypes"
+    private static var allTypes: [String] { WorkoutType.allCases.map(\.rawValue) }
+
     init() {
         loadCache()
     }
@@ -67,7 +71,9 @@ final class HealthKitManager {
         let recentStart = cal.date(byAdding: .day, value: -Self.recentDays, to: cal.startOfDay(for: end))!
 
         // A saved copy older than the two-week window would leave a gap, so read everything.
-        guard let newestSaved = healthDays.first?.date, newestSaved >= recentStart else {
+        // So would one saved before a workout type was added to the app.
+        guard let newestSaved = healthDays.first?.date, newestSaved >= recentStart,
+              UserDefaults.standard.stringArray(forKey: Self.cachedTypesKey) == Self.allTypes else {
             await fetchAll()
             return
         }
@@ -100,6 +106,7 @@ final class HealthKitManager {
         let start = Calendar.current.date(byAdding: .year, value: -Self.historyYears, to: end)!
         let (days, sampleCount) = await fetchDays(from: start, to: end)
 
+        UserDefaults.standard.set(Self.allTypes, forKey: Self.cachedTypesKey)
         healthDays = days
         dailyData = days
         print("[HK] fetchAll complete: \(days.count) days, \(sampleCount) samples")
