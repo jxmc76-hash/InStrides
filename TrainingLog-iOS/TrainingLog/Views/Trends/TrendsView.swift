@@ -24,6 +24,10 @@ struct TrendsView: View {
         NavigationStack {
             // Every chart on one page, grouped: scores, training, body, recovery.
             ScrollView {
+                KeyPointsCard(points: HealthSummary.topThree(summaryInputs()))
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .contentWidth(1200)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 340), spacing: 20)], spacing: 20) {
                     ForEach(TrendsSection.allCases) { group in
                         charts(for: group)
@@ -163,6 +167,51 @@ struct TrendsView: View {
                           onSelectWeek: { selectedWeek = WeekItem(start: $0) })
             .padding(.horizontal, 16)
         }
+    }
+
+    // MARK: - Key points
+
+    private func summaryInputs() -> HealthSummary.Inputs {
+        guard hk.dailyData.contains(where: \.hasData) || !userStore.energyByDate.isEmpty else { return .init() }
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: .now)
+        let (recent, previous) = fortnights()
+        /// An average needs a few days behind it to mean anything.
+        func pair(_ value: (DailyHealthData) -> Double?, atLeast: Int = 3) -> HealthSummary.Pair {
+            func avg(_ days: [DailyHealthData]) -> Double? {
+                let v = days.compactMap(value)
+                return v.count >= atLeast ? mean(v) : nil
+            }
+            return .init(now: avg(recent), before: avg(previous))
+        }
+        func minutes(_ days: [DailyHealthData]) -> Double {
+            Double(days.flatMap(\.workouts).map(\.durationMinutes).reduce(0, +))
+        }
+        func topWeight(_ days: [DailyHealthData]) -> Double? {
+            days.flatMap { $0.workouts(for: .gym) }.compactMap { userStore.gymWeight(for: $0.id) }.max()
+        }
+        func isStrength(_ w: HealthWorkout) -> Bool { userStore.group(for: w.type) == .strength }
+        let target = userStore.weeklySessionTarget
+        let yearAgo = cal.date(byAdding: .year, value: -1, to: today) ?? today
+
+        var i = HealthSummary.Inputs()
+        i.hasWorkouts = hk.dailyData.contains { !$0.workouts.isEmpty }
+        if i.hasWorkouts {
+            i.fitness = .init(
+                now: TrainingScores.fitness(days: hk.dailyData, weeklyTarget: target).total.map(Double.init),
+                before: TrainingScores.fitness(days: hk.dailyData, weeklyTarget: target,
+                                               asOf: cal.date(byAdding: .day, value: -14, to: .now) ?? .now).total.map(Double.init))
+        }
+        i.readiness = pair { readinessOn($0.date).map(Double.init) }
+        i.minutes = .init(now: minutes(recent), before: minutes(previous))
+        i.strengthSessions = recent.flatMap(\.workouts).filter(isStrength).count
+        i.doesStrength = hk.dailyData.contains { $0.date >= yearAgo && $0.workouts.contains(where: isStrength) }
+        i.sleep = pair { $0.sleep?.totalMinutes }
+        i.energy = pair { userStore.energy(for: $0.date).map(Double.init) }
+        i.vo2 = .init(now: recent.compactMap(\.vo2Max).first, before: previous.compactMap(\.vo2Max).first)
+        i.weight = pair({ $0.weight }, atLeast: 1)
+        i.gym = .init(now: topWeight(recent), before: topWeight(previous))
+        return i
     }
 
     // MARK: - Headlines (last 14 days compared with the 14 before)
@@ -497,6 +546,265 @@ struct TrendsView: View {
         weeks.compactMap { w in
             mean(w.days.compactMap { $0.sleep?.totalMinutes }).map { ChartDataPoint(date: w.start, value: $0 / 60) }
         }.reversed()
+    }
+}
+
+// MARK: - Key points
+
+/// One line of the summary at the top of Trends.
+struct HealthPoint: Identifiable {
+    enum Tone { case good, watch, neutral }
+    let topic: String
+    let icon: String
+    let title: String
+    let detail: String
+    let tone: Tone
+    /// How much it matters, 0 to 1. The three highest are shown.
+    let weight: Double
+    var id: String { topic }
+}
+
+/// Picks the three things most worth knowing from the same numbers the graphs show: the
+/// last two weeks against the two before. Plain rules, worked out on the device.
+enum HealthSummary {
+    struct Pair {
+        var now: Double?
+        var before: Double?
+        var change: Double? { now.flatMap { n in before.map { n - $0 } } }
+    }
+
+    struct Inputs {
+        /// False when there are no workouts at all to talk about.
+        var hasWorkouts = false
+        var fitness = Pair()
+        var readiness = Pair()
+        /// Training minutes in each fortnight.
+        var minutes = Pair()
+        /// Strength sessions in the last fortnight, and whether there were any in the last year.
+        var strengthSessions = 0
+        var doesStrength = false
+        /// Average minutes a night.
+        var sleep = Pair()
+        var energy = Pair()
+        var vo2 = Pair()
+        var weight = Pair()
+        /// Heaviest gym weight in kg.
+        var gym = Pair()
+    }
+
+    static func topThree(_ i: Inputs) -> [HealthPoint] {
+        var points = [training(i), strength(i), fitness(i), readiness(i), vo2(i), weight(i), gym(i)].compactMap { $0 }
+        if let both = sleepAndEnergy(i) { points.append(both) } else { points += [sleep(i), energy(i)].compactMap { $0 } }
+        // With little recorded, say what's missing rather than leave the list short.
+        if !points.isEmpty { points += missing(i) }
+        return Array(points.sorted { $0.weight > $1.weight }.prefix(3))
+    }
+
+    private static func missing(_ i: Inputs) -> [HealthPoint] {
+        func point(_ topic: String, _ icon: String, _ title: String, _ detail: String, _ weight: Double) -> HealthPoint {
+            HealthPoint(topic: topic, icon: icon, title: title, detail: detail, tone: .neutral, weight: weight)
+        }
+        var list: [HealthPoint] = []
+        if i.sleep.now == nil {
+            list.append(point("sleep", "bed.double.fill", "Not enough sleep data",
+                              "Fewer than three nights recorded in the last two weeks.", 0.15))
+        }
+        if i.energy.now == nil {
+            list.append(point("energy", "bolt.fill", "Not enough energy scores",
+                              "Log your energy each day to see how you're recovering.", 0.14))
+        }
+        if !i.hasWorkouts {
+            list.append(point("training", "figure.run", "No workouts recorded",
+                              "They appear here once Apple Health has some.", 0.13))
+        }
+        return list
+    }
+
+    private static func one(_ v: Double) -> String { String(format: "%.1f", v) }
+    private static func whole(_ v: Double) -> String { "\(Int(v.rounded()))" }
+    private static func hm(_ minutes: Double) -> String {
+        let m = Int(minutes.rounded())
+        return "\(m / 60)h \(String(format: "%02d", m % 60))m"
+    }
+
+    private static func training(_ i: Inputs) -> HealthPoint? {
+        guard i.hasWorkouts else { return nil }
+        let now = i.minutes.now ?? 0, before = i.minutes.before ?? 0
+        let icon = "figure.run"
+        guard now > 0 else {
+            return HealthPoint(topic: "training", icon: icon, title: "No training in the last two weeks",
+                               detail: before > 0 ? "You did \(whole(before)) minutes in the two weeks before. Ease back in."
+                                                  : "Nothing in the two weeks before either. Start gently.",
+                               tone: .watch, weight: 0.95)
+        }
+        let perWeek = "\(whole(now / 2)) minutes a week"
+        guard before > 0 else {
+            return HealthPoint(topic: "training", icon: icon, title: "You're back training",
+                               detail: "\(perWeek), after two weeks off. Build up gradually.", tone: .good, weight: 0.7)
+        }
+        let pct = (now / before - 1) * 100
+        if pct >= 50 && now - before >= 60 {
+            return HealthPoint(topic: "training", icon: icon, title: "Training has jumped \(whole(pct))%",
+                               detail: "Now \(perWeek), up from \(whole(before / 2)). Keep the next week steady.",
+                               tone: .watch, weight: 0.9)
+        }
+        if pct <= -40 {
+            return HealthPoint(topic: "training", icon: icon, title: "Training is down \(whole(-pct))%",
+                               detail: "Now \(perWeek), from \(whole(before / 2)).", tone: .watch, weight: 0.75)
+        }
+        let steady = abs(pct) < 10
+        return HealthPoint(topic: "training", icon: icon,
+                           title: steady ? "Training is steady" : "Training is \(pct > 0 ? "up" : "down") \(whole(abs(pct)))%",
+                           detail: steady ? "\(perWeek), about the same as before." : "Now \(perWeek), from \(whole(before / 2)).",
+                           tone: pct >= 10 ? .good : .neutral, weight: steady ? 0.35 : 0.45)
+    }
+
+    private static func strength(_ i: Inputs) -> HealthPoint? {
+        guard i.doesStrength, i.strengthSessions == 0, (i.minutes.now ?? 0) > 0 else { return nil }
+        return HealthPoint(topic: "strength", icon: "dumbbell.fill", title: "No strength work in two weeks",
+                           detail: "The rest of your training has carried on without it.", tone: .watch, weight: 0.55)
+    }
+
+    private static func fitness(_ i: Inputs) -> HealthPoint? {
+        guard let now = i.fitness.now else { return nil }
+        let icon = "chart.line.uptrend.xyaxis"
+        guard let d = i.fitness.change, abs(d) >= 3 else {
+            return HealthPoint(topic: "fitness", icon: icon, title: "Fitness is \(i.fitness.before == nil ? "" : "steady at ")\(whole(now))",
+                               detail: "Out of 100, against your own best.", tone: .neutral, weight: 0.4)
+        }
+        return HealthPoint(topic: "fitness", icon: icon,
+                           title: "Fitness is \(d > 0 ? "up" : "down") \(whole(abs(d))) points",
+                           detail: "Now \(whole(now)) out of 100, from \(whole(now - d)) two weeks ago.",
+                           tone: d > 0 ? .good : .watch, weight: 0.6 + min(abs(d), 20) / 100)
+    }
+
+    private static func readiness(_ i: Inputs) -> HealthPoint? {
+        guard let now = i.readiness.now else { return nil }
+        let icon = "bolt.heart.fill"
+        let from = i.readiness.before.map { ", from \(whole($0)) before" } ?? ""
+        if now < 55 {
+            return HealthPoint(topic: "readiness", icon: icon, title: "Readiness is low at \(whole(now))",
+                               detail: "Average out of 100\(from). Favour easier days.", tone: .watch, weight: 0.85)
+        }
+        if let d = i.readiness.change, abs(d) >= 5 {
+            return HealthPoint(topic: "readiness", icon: icon, title: "Readiness is \(d > 0 ? "up" : "down") to \(whole(now))",
+                               detail: "Average out of 100\(from).", tone: d > 0 ? .good : .watch, weight: d > 0 ? 0.55 : 0.65)
+        }
+        return HealthPoint(topic: "readiness", icon: icon, title: "Readiness is \(now >= 75 ? "good" : "fair") at \(whole(now))",
+                           detail: "Average out of 100 over two weeks.", tone: now >= 75 ? .good : .neutral, weight: 0.38)
+    }
+
+    private static func sleepAndEnergy(_ i: Inputs) -> HealthPoint? {
+        guard let s = i.sleep.change, let e = i.energy.change, let sleep = i.sleep.now, let energy = i.energy.now,
+              s <= -20, e <= -0.7 else { return nil }
+        return HealthPoint(topic: "sleep", icon: "bed.double.fill", title: "Sleep and energy are both down",
+                           detail: "\(hm(sleep)) a night, \(whole(-s)) minutes less, and energy at \(one(energy)) out of 10, down \(one(-e)).",
+                           tone: .watch, weight: 0.92)
+    }
+
+    private static func sleep(_ i: Inputs) -> HealthPoint? {
+        guard let now = i.sleep.now else { return nil }
+        let icon = "bed.double.fill"
+        let d = i.sleep.change ?? 0
+        let versus = abs(d) >= 10 ? "\(whole(abs(d))) minutes \(d > 0 ? "more" : "less") than before" : nil
+        if now < 420 {
+            return HealthPoint(topic: "sleep", icon: icon, title: "Sleep is short at \(hm(now)) a night",
+                               detail: (versus.map { $0 + ". " } ?? "") + "Most adults need at least 7 hours.",
+                               tone: .watch, weight: now < 360 ? 0.9 : 0.68)
+        }
+        if abs(d) >= 20, let versus {
+            return HealthPoint(topic: "sleep", icon: icon, title: "Sleep is \(d > 0 ? "up" : "down") to \(hm(now)) a night",
+                               detail: versus + ".", tone: d > 0 ? .good : .watch, weight: d > 0 ? 0.5 : 0.6)
+        }
+        return HealthPoint(topic: "sleep", icon: icon, title: "Sleep is good at \(hm(now)) a night",
+                           detail: "Much the same as before.", tone: .good, weight: 0.36)
+    }
+
+    private static func energy(_ i: Inputs) -> HealthPoint? {
+        guard let now = i.energy.now else { return nil }
+        let icon = "bolt.fill"
+        let from = i.energy.before.map { "From \(one($0)) in the two weeks before." } ?? "Average over two weeks."
+        if now <= 4.5 {
+            return HealthPoint(topic: "energy", icon: icon, title: "Energy is low at \(one(now)) out of 10",
+                               detail: from, tone: .watch, weight: 0.8)
+        }
+        if let d = i.energy.change, abs(d) >= 0.7 {
+            return HealthPoint(topic: "energy", icon: icon, title: "Energy is \(d > 0 ? "up" : "down") to \(one(now)) out of 10",
+                               detail: from, tone: d > 0 ? .good : .watch, weight: d > 0 ? 0.52 : 0.66)
+        }
+        return HealthPoint(topic: "energy", icon: icon, title: "Energy is \(i.energy.before == nil ? "" : "steady at ")\(one(now)) out of 10",
+                           detail: "Average over two weeks.", tone: .neutral, weight: 0.3)
+    }
+
+    private static func vo2(_ i: Inputs) -> HealthPoint? {
+        guard let now = i.vo2.now, let d = i.vo2.change, abs(d) >= 0.5 else { return nil }
+        return HealthPoint(topic: "vo2", icon: "lungs.fill", title: "VO₂ max is \(d > 0 ? "up" : "down") to \(one(now))",
+                           detail: "From \(one(now - d)) in the two weeks before.", tone: d > 0 ? .good : .watch, weight: 0.58)
+    }
+
+    private static func weight(_ i: Inputs) -> HealthPoint? {
+        guard let now = i.weight.now else { return nil }
+        guard let d = i.weight.change, abs(d) >= 0.7 else {
+            return HealthPoint(topic: "weight", icon: "scalemass.fill", title: "Weight is \(i.weight.before == nil ? "" : "steady at ")\(one(now)) kg",
+                               detail: "Average over two weeks.", tone: .neutral, weight: 0.2)
+        }
+        return HealthPoint(topic: "weight", icon: "scalemass.fill", title: "Weight is \(d > 0 ? "up" : "down") \(one(abs(d))) kg",
+                           detail: "Now averaging \(one(now)) kg.", tone: .neutral, weight: abs(d) >= 1.5 ? 0.62 : 0.48)
+    }
+
+    private static func gym(_ i: Inputs) -> HealthPoint? {
+        guard let now = i.gym.now, let d = i.gym.change, d >= 2.5 else { return nil }
+        return HealthPoint(topic: "gym", icon: "dumbbell.fill", title: "You're lifting heavier",
+                           detail: "Top weight \(one(now)) kg, up \(one(d)) kg.", tone: .good, weight: 0.46)
+    }
+}
+
+/// The three key points, at the top of Trends.
+struct KeyPointsCard: View {
+    let points: [HealthPoint]
+
+    private func color(_ tone: HealthPoint.Tone) -> Color {
+        switch tone {
+        case .good: .green
+        case .watch: .orange
+        case .neutral: .appTeal
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Your health right now").font(.headline)
+            if points.isEmpty {
+                Text("Key points appear here once there are a few days of workouts, sleep or energy scores.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(points) { p in
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: p.icon)
+                        .font(.subheadline.bold())
+                        .foregroundStyle(color(p.tone))
+                        .frame(width: 32, height: 32)
+                        .background(color(p.tone).opacity(0.15), in: Circle())
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(p.title).font(.subheadline.weight(.semibold))
+                        Text(p.detail).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            if !points.isEmpty {
+                Text("Last two weeks compared with the two before. Orange is worth watching.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
     }
 }
 
