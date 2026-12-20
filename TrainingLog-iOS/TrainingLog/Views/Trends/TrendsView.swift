@@ -75,6 +75,9 @@ struct TrendsView: View {
         }
 
         if section == .training {
+            GroupMinutesChart(weeks: weeklyGroupMinutes(weeks: weeks)) { selectedWeek = WeekItem(start: $0) }
+                .padding(.horizontal, 16)
+
             AreaChartView(title: "Weekly Running Distance (km)",
                           unit: "km",
                           data: weeklyRunDistance(weeks: weeks),
@@ -425,6 +428,16 @@ struct TrendsView: View {
         return groups.keys.sorted().map { WeekBucket(start: $0, days: groups[$0]!) }
     }
 
+    /// Minutes per group each week, newest first, from the first week with a workout.
+    private func weeklyGroupMinutes(weeks: [WeekBucket]) -> [GroupWeek] {
+        let all = weeks.map { w in
+            GroupWeek(start: w.start, minutes: w.days.flatMap(\.workouts).reduce(into: [:]) {
+                $0[userStore.group(for: $1.type), default: 0] += $1.durationMinutes
+            })
+        }
+        return all.drop { $0.total == 0 }.reversed()
+    }
+
     /// Weeks without a run count as 0 km, from the first week with a run onwards.
     private func weeklyRunDistance(weeks: [WeekBucket]) -> [ChartDataPoint] {
         let km = weeks.map { w in
@@ -485,6 +498,134 @@ struct TrendsView: View {
             mean(w.days.compactMap { $0.sleep?.totalMinutes }).map { ChartDataPoint(date: w.start, value: $0 / 60) }
         }.reversed()
     }
+}
+
+/// One week's training minutes, split by group.
+struct GroupWeek: Identifiable {
+    let start: Date
+    let minutes: [ActivityGroup: Int]
+    var id: Date { start }
+    var total: Int { minutes.values.reduce(0, +) }
+}
+
+/// A stacked bar per week showing how training splits between the groups. Newest week on
+/// the left, like the other charts.
+struct GroupMinutesChart: View {
+    let weeks: [GroupWeek]
+    let onSelectWeek: (Date) -> Void
+
+    private static let labelFmt: DateFormatter = {
+        let f = DateFormatter(); f.dateFormat = "d MMM"; return f
+    }()
+
+    private var used: [ActivityGroup] {
+        ActivityGroup.allCases.filter { g in weeks.contains { ($0.minutes[g] ?? 0) > 0 } }
+    }
+
+    /// Average minutes a week over the last four full weeks.
+    private func average(_ g: ActivityGroup) -> Int {
+        let thisWeek = Calendar.current.dateInterval(of: .weekOfYear, for: .now)?.start ?? .now
+        let recent = weeks.filter { $0.start < thisWeek }.prefix(4)
+        guard !recent.isEmpty else { return 0 }
+        return recent.map { $0.minutes[g] ?? 0 }.reduce(0, +) / recent.count
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Weekly Minutes by Group")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 10) {
+                if weeks.isEmpty {
+                    Text("No workouts yet")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(height: 120)
+                        .frame(maxWidth: .infinity)
+                } else {
+                    HStack(alignment: .top, spacing: 8) {
+                        ForEach(used) { g in
+                            VStack(alignment: .leading, spacing: 1) {
+                                HStack(spacing: 4) {
+                                    Circle().fill(g.color).frame(width: 8, height: 8)
+                                    Text(g.name).font(.caption2).foregroundStyle(.secondary)
+                                        .lineLimit(1).minimumScaleFactor(0.7)
+                                }
+                                Text("\(average(g)) min").font(.subheadline.bold()).monospacedDigit()
+                                    .lineLimit(1).minimumScaleFactor(0.7)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    Text("Weekly average over the last four full weeks")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    if weeks.count > 8 {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            chart.frame(width: CGFloat(weeks.count) * 40)
+                        }
+                        .defaultScrollAnchor(.leading)
+                    } else {
+                        chart
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
+        }
+    }
+
+    private var chart: some View {
+        Chart {
+            ForEach(weeks) { w in
+                ForEach(used) { g in
+                    BarMark(x: .value("Week", Self.key(w.start)),
+                            y: .value("Minutes", w.minutes[g] ?? 0),
+                            width: .fixed(22))
+                        .foregroundStyle(g.color)
+                        .accessibilityLabel("\(g.name), week of \(Self.labelFmt.string(from: w.start))")
+                }
+                if w.total > 0 {
+                    PointMark(x: .value("Week", Self.key(w.start)), y: .value("Minutes", w.total))
+                        .symbol {
+                            Text("\(w.total)")
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(Color.secondary)
+                                .fixedSize()
+                                .offset(y: -8)
+                        }
+                }
+            }
+        }
+        .chartXScale(domain: weeks.map { Self.key($0.start) })
+        .chartYScale(domain: 0...(Double(weeks.map(\.total).max() ?? 1) * 1.12))
+        .chartYAxis { AxisMarks(position: .leading) }
+        .chartXAxis {
+            AxisMarks { value in
+                AxisValueLabel {
+                    if let k = value.as(String.self), let w = weeks.first(where: { Self.key($0.start) == k }) {
+                        Text(Self.labelFmt.string(from: w.start)).font(.system(size: 9)).fixedSize()
+                    }
+                }
+            }
+        }
+        .chartOverlay { proxy in
+            GeometryReader { geo in
+                Rectangle().fill(.clear).contentShape(Rectangle())
+                    .onTapGesture { location in
+                        guard let plot = proxy.plotFrame,
+                              let k: String = proxy.value(atX: location.x - geo[plot].origin.x),
+                              let week = weeks.first(where: { Self.key($0.start) == k }) else { return }
+                        onSelectWeek(week.start)
+                    }
+            }
+        }
+        .frame(height: 220)
+    }
+
+    /// Weeks are separate categories, so bars sit evenly with the newest first.
+    private static func key(_ date: Date) -> String { String(Int(date.timeIntervalSince1970)) }
 }
 
 /// Everything about one week, shown when a point on a Trends chart is tapped.

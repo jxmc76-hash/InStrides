@@ -77,6 +77,14 @@ struct DailyHealthData: Identifiable, Sendable, Codable {
     func totalDuration(for type: WorkoutType) -> Int {
         workouts(for: type).reduce(0) { $0 + $1.durationMinutes }
     }
+
+    func workouts(for types: [WorkoutType]) -> [HealthWorkout] {
+        workouts.filter { types.contains($0.type) }
+    }
+
+    func totalDuration(for types: [WorkoutType]) -> Int {
+        workouts(for: types).reduce(0) { $0 + $1.durationMinutes }
+    }
 }
 
 

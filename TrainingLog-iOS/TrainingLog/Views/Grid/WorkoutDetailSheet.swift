@@ -44,7 +44,7 @@ struct WorkoutDetailSheet: View {
                     }
                 }
             }
-            .navigationTitle(workouts.first.map { $0.type.displayName } ?? "Workout")
+            .navigationTitle(Set(workouts.map(\.type)).count > 1 ? "Workouts" : workouts.first?.type.displayName ?? "Workout")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

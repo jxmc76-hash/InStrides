@@ -16,7 +16,10 @@ struct GridView: View {
 
     private let collapseThreshold = 12 // weeks
 
-    private var columns: [WorkoutType] { userStore.selectedColumns }
+    @AppStorage("activityGrouped") private var grouped = true
+    @State private var expandedGroups: Set<ActivityGroup> = []
+
+    private var columns: [ActivityColumn] { userStore.columns(grouped: grouped, expanded: expandedGroups) }
 
     private var collapseIconName: String {
         collapsedWeeks.count == groupByWeek(hk.dailyData).count
@@ -95,6 +98,9 @@ struct GridView: View {
                     .padding(.horizontal, 16)
                     .padding(.top, 12)
                 SectionTitle("Activity")
+                GroupedPicker(grouped: $grouped)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
                 LazyVStack(spacing: 0, pinnedViews: .sectionHeaders) {
                     Section {
                         gridBody
@@ -140,12 +146,7 @@ struct GridView: View {
                 .foregroundStyle(.secondary)
                 .padding(.leading, 16)
 
-            ForEach(columns) { col in
-                Image(systemName: col.icon)
-                    .frame(maxWidth: .infinity)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(col.color)
-            }
+            ForEach(columns) { ColumnHeader(column: $0, grouped: grouped, expanded: $expandedGroups) }
         }
         .padding(.vertical, 8)
         .background(.bar)
@@ -236,7 +237,7 @@ struct GridView: View {
         }()
         let activeTypes = Set(days.flatMap { $0.workouts }.map { $0.type })
         // Elliptical is a stand-in for running, so a gold week doesn't need it.
-        let needed = columns.filter { $0 != .elliptical }
+        let needed = userStore.selectedColumns.filter { $0 != .elliptical }
         let allFive = needed.count >= 5 && needed.allSatisfy { activeTypes.contains($0) }
         return Button(action: onTap) {
             HStack(spacing: 0) {
@@ -262,7 +263,7 @@ struct GridView: View {
                 .padding(.leading, 12)
                 .padding(.vertical, 6)
                 ForEach(columns) { col in
-                    let mins = days.reduce(0) { $0 + $1.totalDuration(for: col) }
+                    let mins = days.reduce(0) { $0 + $1.totalDuration(for: col.types) }
                     let fg: Color = mins > 0 ? (allFive ? Color.primary : col.color.opacity(0.8)) : Color.secondary.opacity(0.3)
                     Text(mins > 0 ? "\(mins)" : "–")
                         .font(.caption2.bold())
@@ -308,7 +309,7 @@ struct SelectedWorkoutList: Identifiable {
 struct GridRow: View {
     @ScaledMetric(relativeTo: .caption) private var dateColumnWidth: CGFloat = 72
     let day: DailyHealthData
-    let columns: [WorkoutType]
+    let columns: [ActivityColumn]
     var themes: [TrainingTheme] = []
     var onStartTheme: () -> Void = {}
     var onEditTheme: (TrainingTheme) -> Void = { _ in }
@@ -329,8 +330,8 @@ struct GridRow: View {
                 .padding(.leading, 16)
 
             ForEach(columns) { col in
-                let workouts = day.workouts(for: col)
-                let total = day.totalDuration(for: col)
+                let workouts = day.workouts(for: col.types)
+                let total = day.totalDuration(for: col.types)
                 Button {
                     if !workouts.isEmpty { onTap(workouts) }
                 } label: {
@@ -372,6 +373,66 @@ struct GridRow: View {
                 Button { onEditTheme(t) } label: { Label("Edit \(t.name)", systemImage: "pencil") }
             }
         }
+    }
+}
+
+/// Switches a table between one column per group and one per activity.
+struct GroupedPicker: View {
+    @Binding var grouped: Bool
+
+    var body: some View {
+        Picker("Columns", selection: $grouped) {
+            Text("Groups").tag(true)
+            Text("Activities").tag(false)
+        }
+        .pickerStyle(.segmented)
+    }
+}
+
+/// A column's icon, with its name when columns are grouped. Tapping a group opens it into
+/// its activities; tapping one of those closes it again.
+struct ColumnHeader: View {
+    let column: ActivityColumn
+    let grouped: Bool
+    @Binding var expanded: Set<ActivityGroup>
+
+    private var isOpened: Bool { grouped && !column.isGroup }
+
+    var body: some View {
+        if column.canExpand || isOpened {
+            Button {
+                withAnimation(.snappy) {
+                    if isOpened { expanded.remove(column.group) } else { expanded.insert(column.group) }
+                }
+            } label: { label }
+            .buttonStyle(.plain)
+            .accessibilityLabel(column.name)
+            .accessibilityHint(isOpened ? "Closes the \(column.group.name) group" : "Shows each activity")
+        } else {
+            label.accessibilityElement(children: .ignore).accessibilityLabel(column.name)
+        }
+    }
+
+    private var label: some View {
+        VStack(spacing: 2) {
+            Image(systemName: column.icon)
+                .font(.system(size: 13, weight: .semibold))
+                .frame(height: 16)
+            if grouped {
+                HStack(spacing: 2) {
+                    Text(column.name)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                    if column.canExpand {
+                        Image(systemName: "chevron.right").font(.system(size: 7, weight: .bold))
+                    }
+                }
+                .font(.system(size: 10, weight: .semibold))
+            }
+        }
+        .foregroundStyle(column.color)
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
     }
 }
 
@@ -930,7 +991,10 @@ struct QuarterlyView: View {
         var id: String { rawValue }
     }
 
-    private var columns: [WorkoutType] { userStore.selectedColumns }
+    @AppStorage("activityGrouped") private var grouped = true
+    @State private var expandedGroups: Set<ActivityGroup> = []
+
+    private var columns: [ActivityColumn] { userStore.columns(grouped: grouped, expanded: expandedGroups) }
 
     var body: some View {
         let quarters = QuarterSummary.all(from: hk.dailyData)
@@ -941,6 +1005,8 @@ struct QuarterlyView: View {
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal, 16)
+                GroupedPicker(grouped: $grouped)
+                    .padding(.horizontal, 16)
 
                 if quarters.isEmpty {
                     ContentUnavailableView("No workouts yet", systemImage: "calendar",
@@ -968,8 +1034,8 @@ struct QuarterlyView: View {
 
     private var footnote: String {
         switch measure {
-        case .hours: "Hours of each activity. Darker means more for that activity."
-        case .sessions: "Number of sessions. Darker means more for that activity."
+        case .hours: "Hours in each column. Darker means more for that column."
+        case .sessions: "Number of sessions. Darker means more for that column."
         case .km: "Distance in km, for activities that record it."
         }
     }
@@ -981,12 +1047,7 @@ struct QuarterlyView: View {
                 .font(.caption.bold())
                 .foregroundStyle(.secondary)
                 .padding(.leading, 16)
-            ForEach(columns) { col in
-                Image(systemName: col.icon)
-                    .frame(maxWidth: .infinity)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(col.color)
-            }
+            ForEach(columns) { ColumnHeader(column: $0, grouped: grouped, expanded: $expandedGroups) }
             Text("Total")
                 .frame(maxWidth: .infinity)
                 .font(.caption.bold())
@@ -997,8 +1058,9 @@ struct QuarterlyView: View {
         .background(.bar)
     }
 
-    private func value(_ q: QuarterSummary, _ type: WorkoutType?) -> Double {
-        let ws = type.map { q.workouts(for: $0) } ?? q.workouts.filter { columns.contains($0.type) }
+    private func value(_ q: QuarterSummary, _ column: ActivityColumn?) -> Double {
+        let types = column?.types ?? userStore.selectedColumns
+        let ws = q.workouts.filter { types.contains($0.type) }
         switch measure {
         case .hours: return Double(ws.map(\.durationMinutes).reduce(0, +)) / 60
         case .sessions: return Double(ws.count)
@@ -1014,16 +1076,16 @@ struct QuarterlyView: View {
         }
     }
 
-    /// The biggest value in each column, for shading.
-    private func maxima(_ quarters: [QuarterSummary]) -> [WorkoutType?: Double] {
-        var m: [WorkoutType?: Double] = [:]
-        for t in columns.map(Optional.some) + [nil] {
-            m[t] = quarters.map { value($0, t) }.max() ?? 0
+    /// The biggest value in each column, by column ID, for shading. "total" is the last column.
+    private func maxima(_ quarters: [QuarterSummary]) -> [String: Double] {
+        var m: [String: Double] = [:]
+        for c in columns.map(Optional.some) + [nil] {
+            m[c?.id ?? "total"] = quarters.map { value($0, c) }.max() ?? 0
         }
         return m
     }
 
-    private func row(_ q: QuarterSummary, maxima: [WorkoutType?: Double]) -> some View {
+    private func row(_ q: QuarterSummary, maxima: [String: Double]) -> some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 Text(q.title.replacingOccurrences(of: " 20", with: " \u{2019}"))
@@ -1048,9 +1110,9 @@ struct QuarterlyView: View {
             .padding(.leading, 16)
 
             ForEach(columns) { col in
-                cell(value(q, col), max: maxima[col] ?? 0, color: col.color)
+                cell(value(q, col), max: maxima[col.id] ?? 0, color: col.color)
             }
-            cell(value(q, nil), max: maxima[nil] ?? 0, color: .appTeal, bold: true)
+            cell(value(q, nil), max: maxima["total"] ?? 0, color: .appTeal, bold: true)
         }
         .padding(.vertical, 5)
         .padding(.trailing, 8)

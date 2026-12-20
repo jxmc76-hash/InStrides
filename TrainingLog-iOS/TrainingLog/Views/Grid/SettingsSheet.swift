@@ -46,6 +46,15 @@ struct SettingsSheet: View {
                 } footer: {
                     Text("Name a stretch of days, like \u{201C}Marathon build\u{201D}. It's shown beside each day.")
                 }
+                Section {
+                    NavigationLink {
+                        ActivityGroupsView().environmentObject(userStore)
+                    } label: {
+                        Label("Activity groups", systemImage: "square.grid.2x2.fill")
+                    }
+                } footer: {
+                    Text("Choose which activities count as cardio, strength, stretching or mind.")
+                }
                 Section("Energy Reminder") {
                     DatePicker("Reminder time",
                                selection: $userStore.reminderTime,
@@ -130,6 +139,32 @@ struct SettingsSheet: View {
     private func rescheduleReminder() async {
         await scheduleEnergyReminder(time: userStore.reminderTime,
                                      loggedToday: userStore.energy(for: Calendar.current.startOfDay(for: .now)) != nil)
+    }
+}
+
+/// Picks the group each activity counts towards.
+private struct ActivityGroupsView: View {
+    @EnvironmentObject var userStore: UserStore
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(WorkoutType.allCases) { type in
+                    Picker(selection: Binding(
+                        get: { userStore.group(for: type) },
+                        set: { userStore.setGroup($0, for: type) }
+                    )) {
+                        ForEach(ActivityGroup.allCases) { Text($0.name).tag($0) }
+                    } label: {
+                        Label(type.displayName.capitalized, systemImage: type.icon)
+                    }
+                }
+            } footer: {
+                Text("This only changes how totals are added up on Overview, By quarter and Trends. Your workouts stay the same.")
+            }
+        }
+        .navigationTitle("Activity groups")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

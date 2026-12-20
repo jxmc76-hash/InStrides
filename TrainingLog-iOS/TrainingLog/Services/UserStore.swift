@@ -35,6 +35,30 @@ final class UserStore: ObservableObject {
     /// Workout types that get the "anything to improve?" question.
     @Published var improvementPromptTypes: Set<WorkoutType> = Set(WorkoutType.allCases)
 
+    /// Activities moved out of their standard group in Settings, as type: group.
+    @Published private(set) var groupChoices: [String: String] = [:]
+
+    func group(for type: WorkoutType) -> ActivityGroup {
+        groupChoices[type.rawValue].flatMap(ActivityGroup.init(rawValue:)) ?? .standard(for: type)
+    }
+
+    func setGroup(_ group: ActivityGroup, for type: WorkoutType) {
+        groupChoices[type.rawValue] = group.rawValue
+        save()
+    }
+
+    /// Table columns for the activities switched on: one each, or one per group with any
+    /// group in `expanded` opened into its activities.
+    func columns(grouped: Bool, expanded: Set<ActivityGroup> = []) -> [ActivityColumn] {
+        guard grouped else { return selectedColumns.map { ActivityColumn(type: $0, in: group(for: $0)) } }
+        return ActivityGroup.allCases.flatMap { g -> [ActivityColumn] in
+            let types = selectedColumns.filter { group(for: $0) == g }
+            if types.isEmpty { return [] }
+            if types.count > 1 && expanded.contains(g) { return types.map { ActivityColumn(type: $0, in: g) } }
+            return [ActivityColumn(group: g, types: types)]
+        }
+    }
+
     /// `day` at the default session time.
     func sessionDate(on day: Date) -> Date {
         let c = Calendar.current.dateComponents([.hour, .minute], from: defaultSessionTime)
@@ -59,6 +83,7 @@ final class UserStore: ObservableObject {
     private let weeklyTargetKey        = "weeklySessionTarget"
     private let defaultSessionTimeKey  = "defaultSessionTime"
     private let improvementTypesKey    = "improvementPromptTypes"
+    private let groupChoicesKey        = "activityGroups"
     private let knownTypesKey          = "knownWorkoutTypes"
 
     private let cloud = NSUbiquitousKeyValueStore.default
@@ -91,6 +116,12 @@ final class UserStore: ObservableObject {
         if eating != healthyEatingByDate {
             healthyEatingByDate = eating
             defaults.set(eating, forKey: eatingKey)
+        }
+
+        let groups = merged(groupChoicesKey, local: groupChoices)
+        if groups != groupChoices {
+            groupChoices = groups
+            defaults.set(groups, forKey: groupChoicesKey)
         }
 
         let notes = merged(notesKey, local: notesByDate)
@@ -277,6 +308,8 @@ final class UserStore: ObservableObject {
         cloud.set(energyByDate, forKey: energyKey)
         UserDefaults.standard.set(healthyEatingByDate, forKey: eatingKey)
         cloud.set(healthyEatingByDate, forKey: eatingKey)
+        UserDefaults.standard.set(groupChoices, forKey: groupChoicesKey)
+        cloud.set(groupChoices, forKey: groupChoicesKey)
         UserDefaults.standard.set(notesByDate, forKey: notesKey)
         cloud.set(notesByDate, forKey: notesKey)
         let gymEncoded = Dictionary(uniqueKeysWithValues:
@@ -325,6 +358,7 @@ final class UserStore: ObservableObject {
         }
         energyByDate = UserDefaults.standard.dictionary(forKey: energyKey) as? [String: Int] ?? [:]
         healthyEatingByDate = UserDefaults.standard.dictionary(forKey: eatingKey) as? [String: Bool] ?? [:]
+        groupChoices = UserDefaults.standard.dictionary(forKey: groupChoicesKey) as? [String: String] ?? [:]
         notesByDate = UserDefaults.standard.dictionary(forKey: notesKey) as? [String: String] ?? [:]
         if let raw = UserDefaults.standard.dictionary(forKey: gymKey) as? [String: Double] {
             gymWeightByWorkoutID = Dictionary(uniqueKeysWithValues:

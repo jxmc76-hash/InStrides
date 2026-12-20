@@ -59,6 +59,77 @@ enum WorkoutType: String, CaseIterable, Identifiable, Codable {
     }
 }
 
+/// A kind of training that several activities count towards. Display only: workouts keep
+/// their own type.
+enum ActivityGroup: String, CaseIterable, Identifiable, Codable {
+    case cardio, strength, stretching, mind
+    var id: String { rawValue }
+
+    var name: String { rawValue.capitalized }
+
+    var icon: String {
+        switch self {
+        case .cardio:     "heart.fill"
+        case .strength:   "dumbbell.fill"
+        case .stretching: "figure.flexibility"
+        case .mind:       "brain.head.profile"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .cardio:     Color(hex: "#E8593A")
+        case .strength:   Color(hex: "#7C4DCA")
+        case .stretching: Color(hex: "#3F9A56")
+        case .mind:       Color(hex: "#C2478A")
+        }
+    }
+
+    /// Where an activity goes until it's moved in Settings.
+    static func standard(for type: WorkoutType) -> ActivityGroup {
+        switch type {
+        case .run, .swim, .elliptical: .cardio
+        case .gym:                     .strength
+        case .yoga, .flexibility:      .stretching
+        case .sit:                     .mind
+        }
+    }
+}
+
+/// A column in the Overview and quarterly tables: one activity, or a whole group.
+struct ActivityColumn: Identifiable {
+    let id: String
+    let name: String
+    let icon: String
+    let color: Color
+    let types: [WorkoutType]
+    let group: ActivityGroup
+    let isGroup: Bool
+
+    /// A group with more than one activity can be opened into them.
+    var canExpand: Bool { isGroup && types.count > 1 }
+
+    init(type: WorkoutType, in group: ActivityGroup) {
+        id = type.rawValue
+        name = type.displayName.capitalized
+        icon = type.icon
+        color = type.color
+        types = [type]
+        self.group = group
+        isGroup = false
+    }
+
+    init(group: ActivityGroup, types: [WorkoutType]) {
+        id = "group-" + group.rawValue
+        name = group.name
+        icon = group.icon
+        color = group.color
+        self.types = types
+        self.group = group
+        isGroup = true
+    }
+}
+
 /// The app's main colour, picked in Settings. Stored per device.
 enum AppAccent: String, CaseIterable, Identifiable {
     case teal, blue, indigo, purple, pink, red, orange, green, graphite
